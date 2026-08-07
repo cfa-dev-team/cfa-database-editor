@@ -126,6 +126,9 @@ public static class GmlWriter
         WriteOptionalInt(sb, "AttackFromVBuff", card.AttackFromVBuff);
         WriteOptionalInt(sb, "AttackFromRBuff", card.AttackFromRBuff);
         WriteOptionalInt(sb, "AttackFromVRBuff", card.AttackFromVRBuff);
+        WriteOptionalInt(sb, "AttackFromVBuffGive", card.AttackFromVBuffGive);
+        WriteOptionalInt(sb, "AttackFromRBuffGive", card.AttackFromRBuffGive);
+        WriteOptionalInt(sb, "AttackFromVRBuffGive", card.AttackFromVRBuffGive);
 
         // Back row
         if (card.CanAttackFromBackRow) sb.AppendLine("global.CanAttackFromBackRow[CardStat] = 1");

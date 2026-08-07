@@ -332,6 +332,9 @@ public partial class MainWindowViewModel : ViewModelBase
         card.AttackFromVBuff = src.AttackFromVBuff;
         card.AttackFromRBuff = src.AttackFromRBuff;
         card.AttackFromVRBuff = src.AttackFromVRBuff;
+        card.AttackFromVBuffGive = src.AttackFromVBuffGive;
+        card.AttackFromRBuffGive = src.AttackFromRBuffGive;
+        card.AttackFromVRBuffGive = src.AttackFromVRBuffGive;
 
         // Back Row
         card.CanAttackFromBackRow = src.CanAttackFromBackRow;

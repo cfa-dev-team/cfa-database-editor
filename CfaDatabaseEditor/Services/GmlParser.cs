@@ -244,6 +244,9 @@ public static class GmlParser
             case "AttackFromVBuff": card.AttackFromVBuff = intVal; break;
             case "AttackFromRBuff": card.AttackFromRBuff = intVal; break;
             case "AttackFromVRBuff": card.AttackFromVRBuff = intVal; break;
+            case "AttackFromVBuffGive": card.AttackFromVBuffGive = intVal; break;
+            case "AttackFromRBuffGive": card.AttackFromRBuffGive = intVal; break;
+            case "AttackFromVRBuffGive": card.AttackFromVRBuffGive = intVal; break;
 
             // Back Row
             case "CanAttackFromBackRow": card.CanAttackFromBackRow = boolVal; break;

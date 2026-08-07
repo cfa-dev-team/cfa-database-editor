@@ -130,9 +130,14 @@ public class Card : INotifyPropertyChanged
     public bool CardBanned { get; set; }
 
     // === Power Buffs ===
+    // The plain trio buffs this unit when it attacks from V/R/either;
+    // the Give trio grants the buff to the other units instead.
     public int? AttackFromVBuff { get; set; }
     public int? AttackFromRBuff { get; set; }
     public int? AttackFromVRBuff { get; set; }
+    public int? AttackFromVBuffGive { get; set; }
+    public int? AttackFromRBuffGive { get; set; }
+    public int? AttackFromVRBuffGive { get; set; }
 
     // === Back Row ===
     public bool CanAttackFromBackRow { get; set; }
