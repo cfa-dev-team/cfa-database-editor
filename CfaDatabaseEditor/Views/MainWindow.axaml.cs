@@ -113,6 +113,7 @@ public partial class MainWindow : Window
         if (path == null) return;
         await vm.LoadFromPathAsync(path);
         RebuildCustomFactionMenuItems(vm);
+        UpdateCustomFactionUnicodeMenuState();
     }
 
     private async void OnReloadDatabaseClick(object? sender, RoutedEventArgs e)
@@ -120,6 +121,7 @@ public partial class MainWindow : Window
         if (DataContext is not MainWindowViewModel vm) return;
         await vm.ReloadDatabaseAsync();
         RebuildCustomFactionMenuItems(vm);
+        UpdateCustomFactionUnicodeMenuState();
     }
 
     private void OnRecentMenuOpened(object? sender, RoutedEventArgs e)
@@ -140,6 +142,7 @@ public partial class MainWindow : Window
                 if (DataContext is not MainWindowViewModel vm) return;
                 await vm.LoadFromPathAsync(folder);
                 RebuildCustomFactionMenuItems(vm);
+                UpdateCustomFactionUnicodeMenuState();
             };
             RecentMenu.Items.Add(item);
         }
@@ -390,12 +393,218 @@ public partial class MainWindow : Window
         {
             vm.RefreshAfterCustomFactionChange();
             RebuildCustomFactionMenuItems(vm);
+            UpdateCustomFactionUnicodeMenuState();
             foreach (var picker in this.GetVisualDescendants().OfType<FactionPicker>())
                 picker.RefreshOptions();
             vm.StatusText = mode == FactionsWindowMode.BuiltIn
                 ? "Built-in factions updated. Save the database to persist."
                 : "Custom factions updated. Save the database to persist.";
         }
+    }
+
+    // ── Custom faction encoding toggle ──
+
+    /// <summary>
+    /// Syncs the Tools menu checkbox with global.CustomFactionUTF8 as loaded from
+    /// Custom Overrides.txt. Disabled when there is nothing to apply an encoding to.
+    /// </summary>
+    private void UpdateCustomFactionUnicodeMenuState()
+    {
+        if (DataContext is not MainWindowViewModel vm || !vm.Database.IsLoaded)
+        {
+            CustomFactionUnicodeMenuItem.IsEnabled = false;
+            CustomFactionUnicodeMenuItem.IsChecked = false;
+            return;
+        }
+
+        CustomFactionUnicodeMenuItem.IsEnabled = vm.Database.HasCustomFactions;
+        CustomFactionUnicodeMenuItem.IsChecked = vm.Database.IsCustomFactionUtf8;
+    }
+
+    private async void OnCustomFactionUnicodeToggled(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || !vm.Database.IsLoaded ||
+            vm.Database.TextPath is not { } textPath)
+        {
+            UpdateCustomFactionUnicodeMenuState();
+            return;
+        }
+
+        // ToggleType="CheckBox" flips IsChecked before Click fires, so the new value
+        // is the state the user is asking for.
+        bool wantUtf8 = CustomFactionUnicodeMenuItem.IsChecked;
+
+        // A successful switch rewrites files on disk, and every card string in memory
+        // was decoded with the *previous* encoding — so the database must be reloaded.
+        // Refuse while edits are pending rather than silently discarding them.
+        if (vm.Database.HasUnsavedChanges)
+        {
+            await ShowMessageAsync("Unsaved Changes",
+                "Save the database before changing the custom faction encoding.\n\n" +
+                "Converting rewrites the faction files on disk and reloads the database, " +
+                "which would discard your unsaved edits.");
+            UpdateCustomFactionUnicodeMenuState();
+            return;
+        }
+
+        bool applied;
+        try
+        {
+            applied = wantUtf8
+                ? await EnableCustomFactionUnicodeAsync(vm, textPath)
+                : await DisableCustomFactionUnicodeAsync(vm, textPath);
+        }
+        catch (Exception ex)
+        {
+            Program.Log?.WriteLine($"[ERROR] Custom faction encoding switch failed: {ex}");
+            await ShowMessageAsync("Encoding Error", $"Could not change the encoding:\n\n{ex.Message}");
+            UpdateCustomFactionUnicodeMenuState();
+            return;
+        }
+
+        if (applied)
+        {
+            var status = vm.StatusText;
+            await vm.ReloadDatabaseAsync();
+            vm.StatusText = status;
+            RebuildCustomFactionMenuItems(vm);
+        }
+
+        UpdateCustomFactionUnicodeMenuState();
+    }
+
+    /// <summary>
+    /// Turns UTF-8 on. Files that are already valid UTF-8 (including pure ASCII) are
+    /// left alone; anything still in Windows-1251 is converted after confirmation.
+    /// Returns true when the flag was written and a reload is needed.
+    /// </summary>
+    private async Task<bool> EnableCustomFactionUnicodeAsync(MainWindowViewModel vm, string textPath)
+    {
+        var overrides = vm.Database.CustomOverrides;
+        var scan = CustomFactionEncodingService.ScanUtf8Validity(textPath, overrides);
+
+        if (!scan.IsClean)
+        {
+            bool proceed = await ConfirmAsync(
+                "Convert to Unicode",
+                $"{scan.Offenders.Count} custom faction file(s) are not valid UTF-8:\n\n" +
+                scan.DescribeOffenders() +
+                "\n\nConvert them from Windows-1251 to UTF-8 now?\nThis rewrites the files and cannot be undone.",
+                "Convert");
+
+            if (!proceed)
+            {
+                vm.StatusText = "Unicode not enabled — custom faction files left in Windows-1251.";
+                return false;
+            }
+
+            int converted = CustomFactionEncodingService.ConvertToUtf8(textPath, overrides);
+            vm.Database.SetCustomFactionUtf8Flag(true);
+            vm.StatusText = $"Converted {converted} custom faction file(s) to UTF-8. global.CustomFactionUTF8 = true.";
+            return true;
+        }
+
+        vm.Database.SetCustomFactionUtf8Flag(true);
+        vm.StatusText = scan.ScannedFiles.Count == 0
+            ? "global.CustomFactionUTF8 = true. No custom faction files found on disk."
+            : $"global.CustomFactionUTF8 = true. All {scan.ScannedFiles.Count} custom faction file(s) already valid UTF-8 — left unchanged.";
+        return true;
+    }
+
+    /// <summary>
+    /// Turns UTF-8 off. Aborts when any scanned file holds a character Windows-1251
+    /// cannot represent. Custom Overrides.txt is scanned but never re-encoded — the
+    /// engine reads it with file_read_utf8() regardless of the flag.
+    /// Returns true when the flag was written and a reload is needed.
+    /// </summary>
+    private async Task<bool> DisableCustomFactionUnicodeAsync(MainWindowViewModel vm, string textPath)
+    {
+        var overrides = vm.Database.CustomOverrides;
+        var scan = CustomFactionEncodingService.ScanWin1251Compatibility(textPath, overrides);
+
+        if (!scan.IsClean)
+        {
+            await ShowMessageAsync("Cannot Convert",
+                "Cannot convert to Windows-1251 encoding, defaulting back to Unicode.\n\n" +
+                "These files contain characters Windows-1251 cannot represent:\n\n" +
+                scan.DescribeOffenders());
+            vm.StatusText = "Cannot convert to Windows-1251 — custom factions kept in UTF-8.";
+            return false;
+        }
+
+        int converted = CustomFactionEncodingService.ConvertToWin1251(textPath, overrides);
+        vm.Database.SetCustomFactionUtf8Flag(false);
+        vm.StatusText = converted == 0
+            ? "global.CustomFactionUTF8 = false. All custom faction files were ASCII — no rewrite needed."
+            : $"Converted {converted} custom faction file(s) to Windows-1251. global.CustomFactionUTF8 = false.";
+        return true;
+    }
+
+    private async Task ShowMessageAsync(string title, string message)
+    {
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 520,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var panel = new StackPanel { Margin = new Avalonia.Thickness(20), Spacing = 16 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = message,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            FontSize = 13
+        });
+        var ok = new Button
+        {
+            Content = "OK",
+            Width = 90,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            IsDefault = true,
+            IsCancel = true
+        };
+        ok.Click += (_, _) => dialog.Close();
+        panel.Children.Add(ok);
+        dialog.Content = panel;
+        await dialog.ShowDialog(this);
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string message, string confirmText)
+    {
+        bool confirmed = false;
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 520,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var panel = new StackPanel { Margin = new Avalonia.Thickness(20), Spacing = 16 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = message,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            FontSize = 13
+        });
+        var buttons = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Spacing = 8
+        };
+        var ok = new Button { Content = confirmText, Width = 110, IsDefault = true };
+        var cancel = new Button { Content = "Cancel", Width = 90, IsCancel = true };
+        ok.Click += (_, _) => { confirmed = true; dialog.Close(); };
+        cancel.Click += (_, _) => dialog.Close();
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dialog.Content = panel;
+        await dialog.ShowDialog(this);
+        return confirmed;
     }
 
     private void OnCardStatValueChanged(object? sender, NumericUpDownValueChangedEventArgs e)

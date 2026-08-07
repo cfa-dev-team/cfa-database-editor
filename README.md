@@ -19,7 +19,8 @@ Desktop application for editing the [CFA (Cardfight!! Area)](https://github.com/
 - **JP Card Archive** - Scrape card images from the JP "Today's Card" archive and bulk-import them as new cards with nation/clan assignment
 - **MD5 Checksums** - Automatic regeneration of `.md5sums` files on save (custom card images are excluded)
 - **Deploy to Local CFA** - One-click deploy of the loaded database to a local CFA install. Copies the `Text/` folder, copies new sprites, and optionally updates older sprites based on file timestamps. Includes a "Launch CFA" prompt after deploy
-- **Windows-1251 Encoding** - Full support for the CFA database's encoding, with automatic apostrophe sanitization on save and encoding issue warnings
+- **Unicode Support** - Built-in files are read and written as UTF-8 (no BOM). Custom faction files support both UTF-8 and Windows-1251, controlled by the `global.CustomFactionUTF8` flag in `Custom Overrides.txt` and switchable from **Tools > Custom Factions Use Unicode (UTF-8)**
+- **Windows-1251 Charset Validation** - The in-game font only covers the Windows-1251 repertoire, so encoding issue warnings and automatic apostrophe sanitization on save remain in place regardless of file encoding
 
 ## Prerequisites
 
@@ -88,7 +89,22 @@ Open **Tools > Custom Factions...** to manage custom clans and nations. The edit
 - **Editable card IDs** — Custom cards have editable Card IDs in the editor (validated for uniqueness).
 - **File names** — Each faction maps to a `.txt` file in the `Text/` folder. Subfolder paths are supported (e.g. `MyFolder/Custom Clan.txt`).
 
-On save, the editor writes faction definitions, `global.MaxCustomFaction`, `global.CustomCardStartId`, and `global.AllCard` to `Custom Overrides.txt`. Other lines in the file are preserved.
+On save, the editor writes faction definitions, `global.MaxCustomFaction`, `global.CustomCardStartId`, `global.AllCard`, and `global.CustomFactionUTF8` to `Custom Overrides.txt`. Other lines in the file are preserved.
+
+### Custom Faction Encoding
+
+Built-in `Text/*.txt` files are always UTF-8. Custom faction files are **Windows-1251 by default** — the CFA engine reads them per `global.CustomFactionUTF8` in `Custom Overrides.txt` (see `factions_custom_load.gml`), and an absent flag evaluates to `0` because the project has `zero_uninitialized_vars=1`.
+
+Toggle **Tools > Custom Factions Use Unicode (UTF-8)** to switch between them. The flag is written to `Custom Overrides.txt` immediately (creating the file if needed), and the database is reloaded afterwards, so the toggle is unavailable while there are unsaved edits.
+
+- **Switching ON** — Files that already decode as valid UTF-8 (including pure ASCII, which is identical in both encodings) are left untouched. If any file is still Windows-1251, you are prompted before it is converted. Declining leaves everything as it was.
+- **Switching OFF** — All custom faction files *and* `Custom Overrides.txt` are scanned first. If any of them contain a character Windows-1251 cannot represent, the switch is refused with *"Cannot convert to Windows-1251 encoding, defaulting back to Unicode"* and the offending files and characters are listed. Otherwise the faction files are converted and the flag is set to `false`.
+
+`Custom Overrides.txt` is scanned but **never re-encoded**: `TextLoad.gml` reads it with `file_read_utf8()` unconditionally, so it stays UTF-8 in both modes. New custom factions created from scratch default to UTF-8.
+
+### Line Endings
+
+Every file the editor writes — card files, `NoUse.txt`, `Custom Overrides.txt` and the `.md5sums` files — is terminated with **CRLF** on all platforms, matching cfa-texts' `*.txt text eol=crlf` rule. This is enforced explicitly rather than via `Environment.NewLine`, which would produce LF when the editor runs on macOS or Linux.
 
 ### EN Database Sync
 

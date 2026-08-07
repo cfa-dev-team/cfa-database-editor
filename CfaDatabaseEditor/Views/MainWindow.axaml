@@ -67,6 +67,10 @@
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Built-in Factions..." Click="OnBuiltInFactionsClick"/>
                 <MenuItem Header="Custom _Factions..." Click="OnCustomFactionsClick"/>
+                <MenuItem x:Name="CustomFactionUnicodeMenuItem"
+                          Header="Custom Factions Use _Unicode (UTF-8)"
+                          ToggleType="CheckBox" IsEnabled="False"
+                          Click="OnCustomFactionUnicodeToggled"/>
                 <Separator/>
                 <MenuItem Header="EN Database _Sync..." Click="OnEnSyncClick"/>
                 <MenuItem Header="_JP Card Archive..." Click="OnJpArchiveClick"/>

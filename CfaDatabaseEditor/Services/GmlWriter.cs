@@ -220,7 +220,7 @@ public static class GmlWriter
     /// </summary>
     public static void WriteCardFile(CardFile cardFile)
     {
-        var encoding = GmlParser.GetEncoding();
+        var encoding = cardFile.FileEncoding;
         var lines = new List<string>(cardFile.RawLines);
 
         // Process cards in reverse order of SourceLineStart to avoid line number shifts
@@ -271,8 +271,22 @@ public static class GmlWriter
         }
 
         cardFile.RawLines = lines;
-        File.WriteAllLines(cardFile.FilePath, lines, encoding);
+        WriteAllLinesCrlf(cardFile.FilePath, lines, encoding);
         cardFile.IsModified = false;
+    }
+
+    /// <summary>
+    /// File.WriteAllLines equivalent that always terminates lines with CRLF instead of
+    /// Environment.NewLine, so the database keeps Windows endings on every platform.
+    /// Any newline embedded in a single entry (multi-line card text) is normalized too.
+    /// </summary>
+    private static void WriteAllLinesCrlf(string path, IEnumerable<string> lines, Encoding encoding)
+    {
+        var sb = new StringBuilder();
+        foreach (var line in lines)
+            sb.Append(GmlParser.ToCrlf(line)).Append(GmlParser.Crlf);
+
+        File.WriteAllText(path, sb.ToString(), encoding);
     }
 
     /// <summary>
@@ -280,7 +294,7 @@ public static class GmlWriter
     /// </summary>
     public static void UpdateAllCard(string textFolderPath, int newValue)
     {
-        var encoding = GmlParser.GetEncoding();
+        var encoding = GmlParser.GetBuiltInEncoding();
         var noUsePath = Path.Combine(textFolderPath, "NoUse.txt");
         if (!File.Exists(noUsePath)) return;
 
@@ -289,7 +303,7 @@ public static class GmlWriter
             content,
             @"global\.AllCard\s*=\s*\d+",
             $"global.AllCard = {newValue}");
-        File.WriteAllText(noUsePath, content, encoding);
+        File.WriteAllText(noUsePath, GmlParser.ToCrlf(content), encoding);
     }
 
     /// <summary>
@@ -299,7 +313,7 @@ public static class GmlWriter
     /// </summary>
     public static void WriteBuiltInFactions(string textFolderPath, BuiltInFactionsData data)
     {
-        var encoding = GmlParser.GetEncoding();
+        var encoding = GmlParser.GetBuiltInEncoding();
         var noUsePath = Path.Combine(textFolderPath, "NoUse.txt");
         if (!File.Exists(noUsePath)) return;
 
@@ -380,7 +394,7 @@ public static class GmlWriter
         if (insertAt > lines.Count) insertAt = lines.Count;
         lines.InsertRange(insertAt, block);
 
-        File.WriteAllLines(noUsePath, lines, encoding);
+        WriteAllLinesCrlf(noUsePath, lines, encoding);
     }
 
     /// <summary>
@@ -389,7 +403,10 @@ public static class GmlWriter
     /// </summary>
     public static void WriteCustomOverrides(string textFolderPath, CustomOverridesData data)
     {
-        var encoding = GmlParser.GetEncoding();
+        // Always UTF-8: TextLoad.gml reads this file with file_read_utf8() unconditionally,
+        // so its encoding does not follow global.CustomFactionUTF8 (that flag governs the
+        // custom faction *card* files only).
+        var encoding = GmlParser.GetBuiltInEncoding();
         var filePath = Path.Combine(textFolderPath, "Custom Overrides.txt");
 
         var sb = new StringBuilder();
@@ -427,6 +444,15 @@ public static class GmlWriter
         if (data.AllCardOverride.HasValue)
             sb.AppendLine($"global.AllCard = {data.AllCardOverride.Value}");
 
-        File.WriteAllText(filePath, sb.ToString(), encoding);
+        // Write the custom faction encoding flag. Only emitted once the user has
+        // made a choice — an absent flag means Windows-1251 to the CFA engine.
+        if (data.CustomFactionUTF8.HasValue)
+            sb.AppendLine($"global.CustomFactionUTF8 = {(data.CustomFactionUTF8.Value ? "true" : "false")}");
+
+        var dir = Path.GetDirectoryName(filePath);
+        if (dir != null && !Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+
+        File.WriteAllText(filePath, GmlParser.ToCrlf(sb.ToString()), encoding);
     }
 }

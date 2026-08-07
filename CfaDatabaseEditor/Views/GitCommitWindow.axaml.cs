@@ -313,9 +313,10 @@ public partial class GitCommitWindow : Window
             }
             else
             {
-                var encoding = GmlParser.GetEncoding();
-                var leftText = leftBytes != null ? encoding.GetString(leftBytes) : "";
-                var rightText = rightBytes != null ? encoding.GetString(rightBytes) : "";
+                // Sniff per blob — the tree mixes UTF-8 built-ins with custom faction
+                // files that may still be Windows-1251.
+                var leftText = leftBytes != null ? GmlParser.DecodeAuto(leftBytes) : "";
+                var rightText = rightBytes != null ? GmlParser.DecodeAuto(rightBytes) : "";
                 diff = new GitDiffWindow(file.FilePath, "HEAD", "Working tree", leftText, rightText);
             }
 

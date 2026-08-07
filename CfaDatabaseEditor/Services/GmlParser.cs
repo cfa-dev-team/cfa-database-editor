@@ -7,14 +7,21 @@ namespace CfaDatabaseEditor.Services;
 public static class GmlParser
 {
     private static readonly Encoding Win1251 = Encoding.GetEncoding(1251);
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 
-    public static CardFile ParseFile(string filePath)
+    /// <summary>UTF-8 decoder that throws on malformed bytes — used for detection, not for reading.</summary>
+    private static readonly Encoding Utf8Strict = new UTF8Encoding(false, true);
+
+    public static CardFile ParseFile(string filePath) => ParseFile(filePath, Utf8NoBom);
+
+    public static CardFile ParseFile(string filePath, Encoding encoding)
     {
-        var lines = File.ReadAllLines(filePath, Win1251).ToList();
+        var lines = File.ReadAllLines(filePath, encoding).ToList();
         var cardFile = new CardFile
         {
             FilePath = filePath,
-            RawLines = lines
+            RawLines = lines,
+            FileEncoding = encoding
         };
 
         var cards = new List<Card>();
@@ -368,7 +375,7 @@ public static class GmlParser
         foreach (var card in allCards)
             cardLookup[card.CardStat] = card;
 
-        var lines = File.ReadAllLines(filePath, Win1251);
+        var lines = File.ReadAllLines(filePath, Utf8NoBom);
         var regex = new Regex(@"^global\.(PowerStat|DefensePowerStat)\[(\d+)\]\s*=\s*(-?\d+)");
 
         foreach (var line in lines)
@@ -404,7 +411,7 @@ public static class GmlParser
         var noUsePath = Path.Combine(textFolderPath, "NoUse.txt");
         if (!File.Exists(noUsePath)) return 0;
 
-        var content = File.ReadAllText(noUsePath, Win1251);
+        var content = File.ReadAllText(noUsePath, Utf8NoBom);
         var match = Regex.Match(content, @"global\.AllCard\s*=\s*(\d+)");
         return match.Success ? int.Parse(match.Groups[1].Value) : 0;
     }
@@ -418,7 +425,11 @@ public static class GmlParser
         var filePath = Path.Combine(textFolderPath, "Custom Overrides.txt");
         if (!File.Exists(filePath)) return null;
 
-        var lines = File.ReadAllLines(filePath, Win1251);
+        // Custom Overrides.txt is always UTF-8 as far as the CFA engine is concerned
+        // (TextLoad.gml reads it with file_read_utf8() unconditionally), but a legacy
+        // file may still be on disk as Windows-1251. Sniff it so old faction names
+        // decode correctly; it is rewritten as UTF-8 on the next save either way.
+        var lines = SplitLines(DecodeAuto(File.ReadAllBytes(filePath)));
         var data = new CustomOverridesData();
 
         // Temporary dictionaries keyed by index
@@ -468,6 +479,16 @@ public static class GmlParser
             m = reCustomStartId.Match(trimmed);
             if (m.Success) { data.CustomCardStartId = int.Parse(m.Groups[1].Value); matched = true; }
 
+            // CustomFactionUTF8 is a known field — capture it and keep it out of
+            // OtherLines so WriteCustomOverrides doesn't emit it twice.
+            m = ReCustomFactionUtf8.Match(trimmed);
+            if (m.Success)
+            {
+                var v = m.Groups[1].Value;
+                data.CustomFactionUTF8 = v.Equals("true", StringComparison.OrdinalIgnoreCase) || v == "1";
+                matched = true;
+            }
+
             if (!matched)
                 data.OtherLines.Add(line);
         }
@@ -506,7 +527,7 @@ public static class GmlParser
         var noUsePath = Path.Combine(textFolderPath, "NoUse.txt");
         if (!File.Exists(noUsePath)) return data;
 
-        var lines = File.ReadAllLines(noUsePath, Win1251);
+        var lines = File.ReadAllLines(noUsePath, Utf8NoBom);
 
         var clanIds = new Dictionary<int, int>();
         var nationIds = new Dictionary<int, int>();
@@ -560,5 +581,82 @@ public static class GmlParser
         return data;
     }
 
-    public static Encoding GetEncoding() => Win1251;
+    // ── Encoding ──
+
+    /// <summary>Matches the global.CustomFactionUTF8 flag line in Custom Overrides.txt.</summary>
+    public static readonly Regex ReCustomFactionUtf8 =
+        new(@"^global\.CustomFactionUTF8\s*=\s*(true|false|1|0)\s*$", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// UTF-8 (no BOM) — the encoding of every built-in Text/*.txt file, of
+    /// Custom Overrides.txt, and of custom faction files when the UTF-8 flag is set.
+    /// </summary>
+    public static Encoding GetBuiltInEncoding() => Utf8NoBom;
+
+    /// <summary>Encoding for custom faction card files, per the global.CustomFactionUTF8 flag.</summary>
+    public static Encoding GetCustomEncoding(bool isUtf8) => isUtf8 ? Utf8NoBom : Win1251;
+
+    /// <summary>Windows-1251 — used for validation, conversion, and legacy custom faction files.</summary>
+    public static Encoding GetWin1251Encoding() => Win1251;
+
+    /// <summary>
+    /// True if the bytes decode cleanly as UTF-8. Pure ASCII always passes, which is
+    /// why an ASCII-only Windows-1251 file needs no conversion. A Windows-1251 file
+    /// carrying Cyrillic almost always fails, since those bytes are not valid UTF-8
+    /// sequences — the residual risk of a coincidentally-valid sequence is accepted.
+    /// </summary>
+    public static bool IsValidUtf8(byte[] bytes)
+    {
+        try
+        {
+            Utf8Strict.GetString(StripUtf8Bom(bytes));
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Decodes bytes as UTF-8 when they are valid UTF-8, otherwise as Windows-1251.
+    /// Used where a file's encoding is not known up front (legacy files, git blobs).
+    /// </summary>
+    public static string DecodeAuto(byte[] bytes)
+    {
+        var stripped = StripUtf8Bom(bytes);
+        try
+        {
+            return Utf8Strict.GetString(stripped);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Win1251.GetString(bytes);
+        }
+    }
+
+    private static byte[] StripUtf8Bom(byte[] bytes)
+    {
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return bytes[3..];
+        return bytes;
+    }
+
+    /// <summary>Splits decoded text into lines, tolerating CRLF, LF and CR.</summary>
+    public static string[] SplitLines(string text) =>
+        text.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None);
+
+    /// <summary>
+    /// The line ending the CFA database uses. cfa-texts pins it via .gitattributes
+    /// (`*.txt text eol=crlf`), and the .md5sums files are CRLF as well.
+    /// </summary>
+    public const string Crlf = "\r\n";
+
+    /// <summary>
+    /// Forces CRLF line endings. File.WriteAllLines and StringBuilder.AppendLine both
+    /// emit Environment.NewLine, which is LF when the editor runs on macOS or Linux —
+    /// so every write path has to normalize explicitly to stay platform-independent.
+    /// </summary>
+    public static string ToCrlf(string text) =>
+        text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", Crlf);
 }

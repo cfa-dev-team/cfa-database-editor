@@ -44,13 +44,22 @@ public class DatabaseService
         CustomOverrides = GmlParser.ParseCustomOverrides(textPath);
         if (CustomOverrides != null)
         {
-            Program.Log?.WriteLine($"[INFO] Found Custom Overrides.txt with {CustomOverrides.Factions.Count} custom factions");
+            Program.Log?.WriteLine($"[INFO] Found Custom Overrides.txt with {CustomOverrides.Factions.Count} custom factions (UTF-8: {CustomOverrides.CustomFactionUTF8 == true})");
             RegisterCustomFactions(CustomOverrides);
 
             // Custom Overrides AllCard takes precedence
             if (CustomOverrides.AllCardOverride.HasValue && CustomOverrides.AllCardOverride.Value > AllCardValue)
                 AllCardValue = CustomOverrides.AllCardOverride.Value;
         }
+
+        // Built-in files are always UTF-8; custom faction files follow the flag.
+        var customEncoding = GmlParser.GetCustomEncoding(IsCustomFactionUtf8);
+        var builtInEncoding = GmlParser.GetBuiltInEncoding();
+
+        var customFileNames = CustomOverrides?.Factions
+            .Where(f => !string.IsNullOrWhiteSpace(f.FileName))
+            .Select(f => Path.GetFileName(f.FileName))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>();
 
         var txtFiles = Directory.GetFiles(textPath, "*.txt", SearchOption.AllDirectories);
         var parsedFiles = new List<CardFile>();
@@ -70,7 +79,10 @@ public class DatabaseService
 
                 try
                 {
-                    var cardFile = GmlParser.ParseFile(file);
+                    var encoding = customFileNames.Contains(Path.GetFileName(file))
+                        ? customEncoding
+                        : builtInEncoding;
+                    var cardFile = GmlParser.ParseFile(file, encoding);
                     if (cardFile.Cards.Count > 0)
                         parsedFiles.Add(cardFile);
                     count++;
@@ -246,7 +258,8 @@ public class DatabaseService
             {
                 FilePath = fullPath,
                 RawLines = new List<string>(),
-                Cards = new List<Card>()
+                Cards = new List<Card>(),
+                FileEncoding = GetEncodingForFile(targetFileName)
             };
             CardFiles.Add(targetFile);
         }
@@ -302,7 +315,8 @@ public class DatabaseService
             {
                 FilePath = fullPath,
                 RawLines = new List<string>(),
-                Cards = new List<Card>()
+                Cards = new List<Card>(),
+                FileEncoding = GetEncodingForFile(targetFileName)
             };
             CardFiles.Add(targetFile);
         }
@@ -350,6 +364,51 @@ public class DatabaseService
         return null;
     }
 
+    // ── Custom faction encoding ──
+
+    /// <summary>
+    /// True when custom faction card files are UTF-8. Mirrors global.CustomFactionUTF8;
+    /// an absent flag means Windows-1251, matching the CFA engine.
+    /// </summary>
+    public bool IsCustomFactionUtf8 => CustomOverrides?.CustomFactionUTF8 == true;
+
+    /// <summary>True when there is at least one custom faction to apply an encoding to.</summary>
+    public bool HasCustomFactions => CustomOverrides?.Factions.Count > 0;
+
+    /// <summary>Encoding a file with this name should be read/written with.</summary>
+    public System.Text.Encoding GetEncodingForFile(string fileName)
+    {
+        var baseName = Path.GetFileName(fileName);
+        bool isCustom = CustomOverrides?.Factions.Any(f =>
+            !string.IsNullOrWhiteSpace(f.FileName) &&
+            Path.GetFileName(f.FileName).Equals(baseName, StringComparison.OrdinalIgnoreCase)) == true;
+
+        return isCustom
+            ? GmlParser.GetCustomEncoding(IsCustomFactionUtf8)
+            : GmlParser.GetBuiltInEncoding();
+    }
+
+    /// <summary>
+    /// Persists global.CustomFactionUTF8 to Custom Overrides.txt immediately, creating
+    /// the file when it does not exist yet. Written straight away rather than deferred
+    /// to Save All, so the flag can never disagree with the files already on disk.
+    /// </summary>
+    public void SetCustomFactionUtf8Flag(bool value)
+    {
+        if (TextPath == null) return;
+
+        CustomOverrides ??= new CustomOverridesData();
+        CustomOverrides.CustomFactionUTF8 = value;
+
+        if (CustomCardStartId.HasValue)
+            CustomOverrides.CustomCardStartId = CustomCardStartId;
+        if (AllCardValue > 0)
+            CustomOverrides.AllCardOverride = AllCardValue;
+
+        GmlWriter.WriteCustomOverrides(TextPath, CustomOverrides);
+        Program.Log?.WriteLine($"[INFO] global.CustomFactionUTF8 set to {value}");
+    }
+
     public string? GetCardImagePath(int cardStat)
     {
         if (CardSpritePath == null) return null;
@@ -366,4 +425,10 @@ public class DatabaseService
 
     public int GetModifiedFileCount() =>
         CardFiles.Count(f => f.IsModified || f.Cards.Any(c => c.IsModified));
+
+    /// <summary>
+    /// True when anything would be lost by reloading — modified card files or
+    /// pending built-in faction edits destined for NoUse.txt.
+    /// </summary>
+    public bool HasUnsavedChanges => GetModifiedFileCount() > 0 || BuiltInFactions.IsModified;
 }
