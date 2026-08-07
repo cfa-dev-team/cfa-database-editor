@@ -14,6 +14,7 @@ public class CardTextRenderer
 {
     // Colors converted from GameMaker $BBGGRR to standard RGB
     private static readonly SKColor AbilityModeColor = new(0xD1, 0x23, 0x2A);   // GML $2a23d1
+    private static readonly SKColor BlueTruthColor = new(0x41, 0x93, 0xB2);      // GML $b29341
     private static readonly SKColor ActColor = new(0x2E, 0x30, 0x92);            // GML $92302E
     private static readonly SKColor AutoColor = new(0x00, 0x8C, 0x4B);           // GML $4b8c00
     private static readonly SKColor ContColor = new(0xD1, 0x23, 0x2A);           // GML $2a23d1
@@ -202,6 +203,10 @@ public class CardTextRenderer
         bool abilityLegionMode = false;
         bool firstCostWord = false;
         int quotesCounter = 0;
+        // Umineko Red/Blue Truth. In the GML red is instance-scoped and blue is a
+        // global, because only blue is read back inside draw_card_text_word.
+        bool redTruthMode = false;
+        bool blueTruthMode = false;
 
         float cx = 0;
         float cy = 0;
@@ -233,7 +238,7 @@ public class CardTextRenderer
             var prevWord = i > 0 ? words[i - 1] : "";
 
             // Set base color
-            textPaint.Color = abilityMode ? AbilityModeColor : SKColors.Black;
+            textPaint.Color = abilityMode ? AbilityColor(blueTruthMode) : SKColors.Black;
             textPaint.Typeface = helpMode ? _fontItalic : _fontRegular;
 
             // Check for COST mode entry
@@ -263,7 +268,7 @@ public class CardTextRenderer
                     {
                         RenderWord(canvas, parts[p], startX + cx, startY + cy,
                             textPaint, costPaint, ref abilityMode, ref costMode,
-                            ref helpMode, ref firstCostWord);
+                            ref helpMode, ref firstCostWord, blueTruthMode);
                         cx += MeasureWord(parts[p], textPaint);
                     }
                 }
@@ -273,7 +278,7 @@ public class CardTextRenderer
                 // Render word
                 RenderWord(canvas, wordOriginal, startX + cx, startY + cy,
                     textPaint, costPaint, ref abilityMode, ref costMode,
-                    ref helpMode, ref firstCostWord);
+                    ref helpMode, ref firstCostWord, blueTruthMode);
                 cx += MeasureWord(wordOriginal, textPaint);
 
                 // Check if next word would overflow
@@ -314,6 +319,18 @@ public class CardTextRenderer
                 if (wordOriginal.StartsWith("LG|__2") || wordOriginal == "DLegion ")
                     abilityLegionMode = true;
 
+                // Red Truth clears Blue; Blue does not clear Red (client asymmetry).
+                if (wordOriginal == "Truth ")
+                {
+                    if (prevWord == "Red")
+                    {
+                        redTruthMode = true;
+                        blueTruthMode = false;
+                    }
+                    else if (prevWord == "Blue")
+                        blueTruthMode = true;
+                }
+
                 bool nextQuote = nextWord.StartsWith('\"');
                 bool enters =
                     // gets/get/gets,/get, + quote
@@ -350,7 +367,9 @@ public class CardTextRenderer
                     (nextWord.StartsWith("\"t_0:") || nextWord.StartsWith("\"t_1:") ||
                      nextWord.StartsWith("\"t_2:") || nextWord.StartsWith("\"t_3:")) ||
                     // legion mode + quote
-                    (abilityLegionMode && nextQuote);
+                    (abilityLegionMode && nextQuote) ||
+                    // once either truth mode latches, any following quoted word enters
+                    ((redTruthMode || blueTruthMode) && nextQuote);
 
                 if (enters)
                 {
@@ -373,7 +392,8 @@ public class CardTextRenderer
 
     private void RenderWord(SKCanvas canvas, string word, float x, float y,
         SKPaint textPaint, SKPaint costPaint,
-        ref bool abilityMode, ref bool costMode, ref bool helpMode, ref bool firstCostWord)
+        ref bool abilityMode, ref bool costMode, ref bool helpMode, ref bool firstCostWord,
+        bool blueTruthMode)
     {
         // Cost underline
         if (costMode)
@@ -381,7 +401,7 @@ public class CardTextRenderer
             float lineY = y + GetLineHeight();
             using var linePaint = new SKPaint
             {
-                Color = abilityMode ? AbilityModeColor : SKColors.Black,
+                Color = abilityMode ? AbilityColor(blueTruthMode) : SKColors.Black,
                 StrokeWidth = 1,
                 IsAntialias = true
             };
@@ -478,7 +498,7 @@ public class CardTextRenderer
         // Draw any remaining text
         if (!string.IsNullOrEmpty(remaining))
         {
-            textPaint.Color = abilityMode ? AbilityModeColor : SKColors.Black;
+            textPaint.Color = abilityMode ? AbilityColor(blueTruthMode) : SKColors.Black;
             textPaint.Typeface = helpMode ? _fontItalic : _fontRegular;
             canvas.DrawText(remaining, curX, y + FontSize, textPaint);
         }
@@ -610,6 +630,14 @@ public class CardTextRenderer
         // as the GML client's string_width), so plain MeasureText is correct.
         return paint.MeasureText(word);
     }
+
+    /// <summary>
+    /// Ability-text colour. Blue Truth overrides the default red; Red Truth uses
+    /// the default, which is why only the blue flag needs to reach the draw sites.
+    /// Ported from draw_card_text.gml:147 / draw_card_text_word.gml:16,130.
+    /// </summary>
+    private static SKColor AbilityColor(bool blueTruthMode) =>
+        blueTruthMode ? BlueTruthColor : AbilityModeColor;
 
     private float GetLineHeight() => 16f;
 
