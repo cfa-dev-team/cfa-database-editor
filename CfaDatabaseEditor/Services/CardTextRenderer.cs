@@ -470,6 +470,8 @@ public class CardTextRenderer
         curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "ArmaArms", "arma_arms_line_spr");
         curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "HappyToys", "happy_toys_line_spr");
         curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "DLegion", "d_legion_line_spr");
+        curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "DraegDress", "draegdress_line_spr");
+        curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "FANTOME", "fantome_skill_line_spr");
 
         // Draw any remaining text
         if (!string.IsNullOrEmpty(remaining))
