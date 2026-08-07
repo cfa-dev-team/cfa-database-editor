@@ -309,7 +309,9 @@ public class CardTextRenderer
             {
                 var nextWord = words[i + 1];
 
-                if (wordOriginal.StartsWith("LG|__2"))
+                // Exact equality on "DLegion " matches the client, which uses
+                // == not string_pos here — "DLegion, " / "DLegion) " do not enter.
+                if (wordOriginal.StartsWith("LG|__2") || wordOriginal == "DLegion ")
                     abilityLegionMode = true;
 
                 bool nextQuote = nextWord.StartsWith('\"');
