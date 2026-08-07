@@ -9,7 +9,7 @@
         mc:Ignorable="d" d:DesignWidth="1400" d:DesignHeight="800"
         x:Class="CfaDatabaseEditor.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
-        Title="CFA Database Editor v1.2.0 beta"
+        Title="CFA Database Editor v1.3.0 beta"
         Icon="avares://CfaDatabaseEditor/Assets/CFADBE.ico"
         Width="1400" Height="850"
         MinWidth="900" MinHeight="600">
@@ -65,10 +65,23 @@
                 <MenuItem Header="_Refresh Status" Click="OnGitRefreshClick"/>
             </MenuItem>
             <MenuItem Header="_Tools">
+                <MenuItem Header="_Built-in Factions..." Click="OnBuiltInFactionsClick"/>
                 <MenuItem Header="Custom _Factions..." Click="OnCustomFactionsClick"/>
+                <MenuItem x:Name="CustomFactionUnicodeMenuItem"
+                          Header="Custom Factions Use _Unicode (UTF-8)"
+                          ToggleType="CheckBox" IsEnabled="False"
+                          Click="OnCustomFactionUnicodeToggled"/>
                 <Separator/>
                 <MenuItem Header="EN Database _Sync..." Click="OnEnSyncClick"/>
                 <MenuItem Header="_JP Card Archive..." Click="OnJpArchiveClick"/>
+            </MenuItem>
+            <MenuItem Header="_Deploy">
+                <MenuItem Header="_Deploy" Click="OnDeployClick"
+                          IsEnabled="{Binding IsLoaded}"/>
+                <MenuItem Header="_Choose Local CFA..." Click="OnChooseLocalCfaClick"/>
+                <Separator/>
+                <MenuItem Header="_Update Old Sprites" ToggleType="CheckBox"
+                          IsChecked="{Binding UpdateOldSprites, Mode=TwoWay}"/>
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Reset Layout" Click="OnResetLayoutClick"/>
@@ -209,7 +222,7 @@
                                            TextWrapping="Wrap" IsVisible="{Binding HasEncodingIssue}"/>
 
                                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Grade:" VerticalAlignment="Center"/>
-                                <NumericUpDown FormatString="0" Grid.Row="3" Grid.Column="1" Value="{Binding UnitGrade}" Minimum="0" Maximum="5" Width="120" HorizontalAlignment="Left"/>
+                                <NumericUpDown FormatString="0" Grid.Row="3" Grid.Column="1" Value="{Binding UnitGrade}" Minimum="0" Width="120" HorizontalAlignment="Left"/>
 
                                 <TextBlock Grid.Row="4" Grid.Column="0" Text="Power:" VerticalAlignment="Center"/>
                                 <NumericUpDown FormatString="0" Grid.Row="4" Grid.Column="1" Value="{Binding PowerStat}" Minimum="0" Increment="1000" Width="160" HorizontalAlignment="Left"/>
@@ -434,7 +447,7 @@
                     <Border Background="{DynamicResource SectionBackgroundBrush}" CornerRadius="4" Padding="8" BorderBrush="{DynamicResource SectionBorderBrush}" BorderThickness="1">
                         <StackPanel Spacing="4">
                             <TextBlock Text="Advanced" FontWeight="Bold" FontSize="14"/>
-                            <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
+                            <Grid ColumnDefinitions="120,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="4">
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Nation 2:" VerticalAlignment="Center"/>
                                 <ctrl:FactionPicker Grid.Row="0" Grid.Column="1" Value="{Binding DCards2}" IsClanMode="False" HorizontalAlignment="Left"/>
 
@@ -460,23 +473,35 @@
                                 <TextBlock Grid.Row="6" Grid.Column="0" Text="VR Attack Buff:" VerticalAlignment="Center"/>
                                 <NumericUpDown FormatString="0" Grid.Row="6" Grid.Column="1" Value="{Binding AttackFromVRBuff}" Width="160" HorizontalAlignment="Left"/>
 
-                                <TextBlock Grid.Row="7" Grid.Column="0" Text="Required Van:" VerticalAlignment="Center"/>
-                                <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding RequiredVan}" Width="250" HorizontalAlignment="Left"/>
+                                <TextBlock Grid.Row="7" Grid.Column="0" Text="V Buff Give:" VerticalAlignment="Center"/>
+                                <NumericUpDown FormatString="0" Grid.Row="7" Grid.Column="1" Value="{Binding AttackFromVBuffGive}" Width="160" HorizontalAlignment="Left"/>
 
-                                <TextBlock Grid.Row="8" Grid.Column="0" Text="Move All:" VerticalAlignment="Center"/>
-                                <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding MoveAll}" Watermark="Bind/Hand/Drop/OriginalDress" Width="220" HorizontalAlignment="Left"/>
+                                <TextBlock Grid.Row="8" Grid.Column="0" Text="R Buff Give:" VerticalAlignment="Center"/>
+                                <NumericUpDown FormatString="0" Grid.Row="8" Grid.Column="1" Value="{Binding AttackFromRBuffGive}" Width="160" HorizontalAlignment="Left"/>
 
-                                <TextBlock Grid.Row="9" Grid.Column="0" Text="Reveal Top X:" VerticalAlignment="Center"/>
-                                <NumericUpDown FormatString="0" Grid.Row="9" Grid.Column="1" Value="{Binding RevealTopX}" Width="120" HorizontalAlignment="Left"/>
+                                <TextBlock Grid.Row="9" Grid.Column="0" Text="VR Buff Give:" VerticalAlignment="Center"/>
+                                <NumericUpDown FormatString="0" Grid.Row="9" Grid.Column="1" Value="{Binding AttackFromVRBuffGive}" Width="160" HorizontalAlignment="Left"/>
 
-                                <TextBlock Grid.Row="10" Grid.Column="0" Text="Buddy World:" VerticalAlignment="Center"/>
-                                <NumericUpDown FormatString="0" Grid.Row="10" Grid.Column="1" Value="{Binding BuddyWorld}" Width="120" HorizontalAlignment="Left"/>
+                                <TextBlock Grid.Row="10" Grid.Column="0" Text="Required Van:" VerticalAlignment="Center"/>
+                                <TextBox Grid.Row="10" Grid.Column="1" Text="{Binding RequiredVan}" Width="250" HorizontalAlignment="Left"/>
 
-                                <TextBlock Grid.Row="11" Grid.Column="0" Text="Gauge Charge:" VerticalAlignment="Center"/>
-                                <NumericUpDown FormatString="0" Grid.Row="11" Grid.Column="1" Value="{Binding GaugeCharge}" Width="120" HorizontalAlignment="Left"/>
+                                <TextBlock Grid.Row="11" Grid.Column="0" Text="Move All:" VerticalAlignment="Center"/>
+                                <TextBox Grid.Row="11" Grid.Column="1" Text="{Binding MoveAll}" Watermark="Bind/Hand/Drop/OriginalDress" Width="220" HorizontalAlignment="Left"/>
 
-                                <TextBlock Grid.Row="12" Grid.Column="0" Text="Deck Grade +/-:" VerticalAlignment="Center"/>
-                                <NumericUpDown FormatString="0" Grid.Row="12" Grid.Column="1" Value="{Binding UnitGradeIncrementInDeck}" Width="120" HorizontalAlignment="Left"/>
+                                <TextBlock Grid.Row="12" Grid.Column="0" Text="Reveal Top X:" VerticalAlignment="Center"/>
+                                <NumericUpDown FormatString="0" Grid.Row="12" Grid.Column="1" Value="{Binding RevealTopX}" Width="120" HorizontalAlignment="Left"/>
+
+                                <TextBlock Grid.Row="13" Grid.Column="0" Text="Buddy World:" VerticalAlignment="Center"/>
+                                <NumericUpDown FormatString="0" Grid.Row="13" Grid.Column="1" Value="{Binding BuddyWorld}" Width="120" HorizontalAlignment="Left"/>
+
+                                <TextBlock Grid.Row="14" Grid.Column="0" Text="Buddy World 2:" VerticalAlignment="Center"/>
+                                <NumericUpDown FormatString="0" Grid.Row="14" Grid.Column="1" Value="{Binding BuddyWorld2}" Width="120" HorizontalAlignment="Left"/>
+
+                                <TextBlock Grid.Row="15" Grid.Column="0" Text="Gauge Charge:" VerticalAlignment="Center"/>
+                                <NumericUpDown FormatString="0" Grid.Row="15" Grid.Column="1" Value="{Binding GaugeCharge}" Width="120" HorizontalAlignment="Left"/>
+
+                                <TextBlock Grid.Row="16" Grid.Column="0" Text="Deck Grade +/-:" VerticalAlignment="Center"/>
+                                <NumericUpDown FormatString="0" Grid.Row="16" Grid.Column="1" Value="{Binding UnitGradeIncrementInDeck}" Width="120" HorizontalAlignment="Left"/>
                             </Grid>
                             <WrapPanel Margin="0,4,0,0">
                                 <CheckBox Content="Reveal (Starhulk)" IsChecked="{Binding Reveal}" Margin="0,0,12,0"/>
@@ -488,9 +513,14 @@
 
                     <!-- Source Info -->
                     <Border Background="{DynamicResource SourceInfoBackgroundBrush}" CornerRadius="4" Padding="8" BorderBrush="{DynamicResource SectionBorderBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal" Spacing="16">
-                            <TextBlock Text="{Binding SourceFile, StringFormat='File: {0}'}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}"/>
-                            <TextBlock Text="{Binding SourceLineStart, StringFormat='Lines: {0}'}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}"/>
+                        <StackPanel Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="16">
+                                <TextBlock Text="{Binding SourceFile, StringFormat='File: {0}'}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}"/>
+                                <TextBlock Text="{Binding SourceLineStart, StringFormat='Lines: {0}'}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding PreservedLinesHint}" IsVisible="{Binding HasPreservedLines}"
+                                       FontSize="11" FontStyle="Italic" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SubtleTextBrush}"/>
                         </StackPanel>
                     </Border>
 
@@ -504,10 +534,15 @@
             <Grid x:Name="PreviewGrid" Grid.Column="4" Margin="4" RowDefinitions="440,4,*">
                 <!-- Card Image + Actions -->
                 <DockPanel Grid.Row="0" MinHeight="100">
-                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="4" Margin="0,4,0,0">
-                        <Button Content="Replace Image"
-                                Click="OnReplaceImageClick"
-                                HorizontalAlignment="Stretch"/>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="New image:" VerticalAlignment="Center"/>
+                        <Button Content="&#x1F4C2;" FontSize="14" Padding="6,2" MinWidth="0" MinHeight="0"
+                                Click="OnReplaceImageDiskClick" ToolTip.Tip="Load from disk"/>
+                        <Button Content="&#x1F4CB;" FontSize="14" Padding="6,2" MinWidth="0" MinHeight="0"
+                                Click="OnReplaceImageClipboardClick" ToolTip.Tip="Paste from clipboard"/>
+                        <Button Content="&#x1F517;" FontSize="14" Padding="6,2" MinWidth="0" MinHeight="0"
+                                Click="OnReplaceImageUrlClick" ToolTip.Tip="Load from URL"/>
                     </StackPanel>
                     <Border Background="#333" CornerRadius="4">
                         <Image Source="{Binding CardImagePath, Converter={StaticResource PathToBitmap}}"

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using CfaDatabaseEditor.Models;
 
 namespace CfaDatabaseEditor.Services;
@@ -126,6 +127,9 @@ public static class GmlWriter
         WriteOptionalInt(sb, "AttackFromVBuff", card.AttackFromVBuff);
         WriteOptionalInt(sb, "AttackFromRBuff", card.AttackFromRBuff);
         WriteOptionalInt(sb, "AttackFromVRBuff", card.AttackFromVRBuff);
+        WriteOptionalInt(sb, "AttackFromVBuffGive", card.AttackFromVBuffGive);
+        WriteOptionalInt(sb, "AttackFromRBuffGive", card.AttackFromRBuffGive);
+        WriteOptionalInt(sb, "AttackFromVRBuffGive", card.AttackFromVRBuffGive);
 
         // Back row
         if (card.CanAttackFromBackRow) sb.AppendLine("global.CanAttackFromBackRow[CardStat] = 1");
@@ -194,6 +198,7 @@ public static class GmlWriter
 
         // Buddyfight
         WriteOptionalInt(sb, "BuddyWorld", card.BuddyWorld);
+        WriteOptionalInt(sb, "BuddyWorld2", card.BuddyWorld2);
         WriteOptionalInt(sb, "GaugeCharge", card.GaugeCharge);
 
         return sb.ToString();
@@ -218,9 +223,92 @@ public static class GmlWriter
     /// For existing cards, replaces the original line range.
     /// For new cards, appends to the file.
     /// </summary>
+    /// <summary>
+    /// Splits a generated card block into lines and re-inserts the card's
+    /// <see cref="PreservedLine"/>s, each directly after the property it was anchored
+    /// to in the source. Anchors that this card no longer emits (an optional field
+    /// that became null, say) fall back to the end of the block so nothing is lost.
+    /// </summary>
+    private static List<string> SplitCardGmlWithPreservedLines(string generated, Card card)
+    {
+        var result = generated.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        while (result.Count > 0 && string.IsNullOrWhiteSpace(result[^1]))
+            result.RemoveAt(result.Count - 1);
+
+        if (card.PreservedLines.Count == 0)
+            return result;
+
+        var pending = new List<PreservedLine>(card.PreservedLines);
+        var merged = new List<string>();
+        bool inString = false;
+        string openAnchor = "";   // property whose multi-line value is still open
+
+        foreach (var line in result)
+        {
+            merged.Add(line);
+
+            if (inString)
+            {
+                if (!HasClosingSingleQuote(line)) continue;
+                inString = false;
+                FlushAnchor(merged, pending, openAnchor);
+                continue;
+            }
+
+            // Anchor "" means the line came before any recognised property
+            if (line == "{")
+            {
+                FlushAnchor(merged, pending, "");
+                continue;
+            }
+
+            var match = Regex.Match(line, @"^global\.(\w+)\[CardStat(?:,\s*\d+)?\]\s*=\s*(.+)$");
+            if (!match.Success) continue;
+
+            var value = match.Groups[2].Value;
+            if (value.StartsWith("'") && !HasClosingSingleQuote(value.Substring(1)))
+            {
+                inString = true;
+                openAnchor = match.Groups[1].Value;
+                continue;
+            }
+
+            FlushAnchor(merged, pending, match.Groups[1].Value);
+        }
+
+        // Anything whose anchor never appeared still has to survive
+        foreach (var leftover in pending)
+            merged.AddRange(leftover.Text.Split('\n'));
+
+        return merged;
+    }
+
+    private static void FlushAnchor(List<string> target, List<PreservedLine> pending, string anchor)
+    {
+        // Forward order so several lines sharing an anchor keep their source sequence
+        for (int i = 0; i < pending.Count;)
+        {
+            if (pending[i].Anchor != anchor) { i++; continue; }
+            target.AddRange(pending[i].Text.Split('\n'));
+            pending.RemoveAt(i);
+        }
+    }
+
+    /// <summary>Mirror of GmlParser.HasClosingSingleQuote - U+2019 is an apostrophe, not a terminator.</summary>
+    private static bool HasClosingSingleQuote(string text)
+    {
+        for (int i = text.Length - 1; i >= 0; i--)
+        {
+            char c = text[i];
+            if (c == '\'') return true;
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') return false;
+        }
+        return false;
+    }
+
     public static void WriteCardFile(CardFile cardFile)
     {
-        var encoding = GmlParser.GetEncoding();
+        var encoding = cardFile.FileEncoding;
         var lines = new List<string>(cardFile.RawLines);
 
         // Process cards in reverse order of SourceLineStart to avoid line number shifts
@@ -234,16 +322,29 @@ public static class GmlWriter
             if (card.SourceLineStart >= 0 && card.SourceLineEnd >= card.SourceLineStart)
             {
                 // Replace existing card lines
-                var newGml = GenerateCardGml(card);
-                var newLines = newGml.Split('\n')
-                    .Select(l => l.TrimEnd('\r'))
-                    .ToList();
-                // Remove trailing empty line from generation
-                while (newLines.Count > 0 && string.IsNullOrWhiteSpace(newLines[^1]))
-                    newLines.RemoveAt(newLines.Count - 1);
+                var newLines = SplitCardGmlWithPreservedLines(GenerateCardGml(card), card);
 
-                lines.RemoveRange(card.SourceLineStart, card.SourceLineEnd - card.SourceLineStart + 1);
+                int oldLineCount = card.SourceLineEnd - card.SourceLineStart + 1;
+                int delta = newLines.Count - oldLineCount;
+
+                lines.RemoveRange(card.SourceLineStart, oldLineCount);
                 lines.InsertRange(card.SourceLineStart, newLines);
+
+                // The recorded ranges have to follow the edit. The editor parses a file
+                // once per session and saves the same CardFile repeatedly, so leaving
+                // them stale makes the next save overwrite the wrong lines - it strands
+                // the tail of one card above the next and duplicates properties.
+                card.SourceLineEnd = card.SourceLineStart + newLines.Count - 1;
+
+                if (delta != 0)
+                {
+                    foreach (var other in cardFile.Cards)
+                    {
+                        if (other.SourceLineStart <= card.SourceLineStart) continue;
+                        other.SourceLineStart += delta;
+                        other.SourceLineEnd += delta;
+                    }
+                }
             }
             card.IsModified = false;
         }
@@ -257,12 +358,7 @@ public static class GmlWriter
         {
             lines.Add("");
             lines.Add("");
-            var newGml = GenerateCardGml(card);
-            var newLines = newGml.Split('\n')
-                .Select(l => l.TrimEnd('\r'))
-                .ToList();
-            while (newLines.Count > 0 && string.IsNullOrWhiteSpace(newLines[^1]))
-                newLines.RemoveAt(newLines.Count - 1);
+            var newLines = SplitCardGmlWithPreservedLines(GenerateCardGml(card), card);
             lines.AddRange(newLines);
 
             card.SourceLineStart = lines.Count - newLines.Count;
@@ -271,8 +367,22 @@ public static class GmlWriter
         }
 
         cardFile.RawLines = lines;
-        File.WriteAllLines(cardFile.FilePath, lines, encoding);
+        WriteAllLinesCrlf(cardFile.FilePath, lines, encoding);
         cardFile.IsModified = false;
+    }
+
+    /// <summary>
+    /// File.WriteAllLines equivalent that always terminates lines with CRLF instead of
+    /// Environment.NewLine, so the database keeps Windows endings on every platform.
+    /// Any newline embedded in a single entry (multi-line card text) is normalized too.
+    /// </summary>
+    private static void WriteAllLinesCrlf(string path, IEnumerable<string> lines, Encoding encoding)
+    {
+        var sb = new StringBuilder();
+        foreach (var line in lines)
+            sb.Append(GmlParser.ToCrlf(line)).Append(GmlParser.Crlf);
+
+        File.WriteAllText(path, sb.ToString(), encoding);
     }
 
     /// <summary>
@@ -280,7 +390,7 @@ public static class GmlWriter
     /// </summary>
     public static void UpdateAllCard(string textFolderPath, int newValue)
     {
-        var encoding = GmlParser.GetEncoding();
+        var encoding = GmlParser.GetBuiltInEncoding();
         var noUsePath = Path.Combine(textFolderPath, "NoUse.txt");
         if (!File.Exists(noUsePath)) return;
 
@@ -289,7 +399,98 @@ public static class GmlWriter
             content,
             @"global\.AllCard\s*=\s*\d+",
             $"global.AllCard = {newValue}");
-        File.WriteAllText(noUsePath, content, encoding);
+        File.WriteAllText(noUsePath, GmlParser.ToCrlf(content), encoding);
+    }
+
+    /// <summary>
+    /// Replaces the built-in CustomFaction* block (indices 0-99) and the
+    /// MaxCustomFaction line in NoUse.txt with new content. Non-faction lines
+    /// and any custom-faction entries (index >= 100) are preserved.
+    /// </summary>
+    public static void WriteBuiltInFactions(string textFolderPath, BuiltInFactionsData data)
+    {
+        var encoding = GmlParser.GetBuiltInEncoding();
+        var noUsePath = Path.Combine(textFolderPath, "NoUse.txt");
+        if (!File.Exists(noUsePath)) return;
+
+        var lines = File.ReadAllLines(noUsePath, encoding).ToList();
+
+        var reBuiltInFaction = new System.Text.RegularExpressions.Regex(
+            @"^\s*global\.CustomFaction(ClanId|NationId|Name|File)\[(\d+)\]");
+        var reMaxFaction = new System.Text.RegularExpressions.Regex(
+            @"^\s*global\.MaxCustomFaction\s*=");
+
+        // Determine which existing CustomFaction lines belong to built-in indices (0-99).
+        // Custom Overrides.txt-managed entries (index >= 100) must be preserved.
+        var builtInLineIndices = new SortedSet<int>();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var m = reBuiltInFaction.Match(lines[i]);
+            if (!m.Success) continue;
+            if (int.Parse(m.Groups[2].Value) < 100)
+                builtInLineIndices.Add(i);
+        }
+
+        // Find the MaxCustomFaction line — replace it together with the block,
+        // since NoUse.txt is the canonical place for it.
+        int maxFactionLine = -1;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (reMaxFaction.IsMatch(lines[i])) { maxFactionLine = i; break; }
+        }
+
+        // Remove existing built-in faction lines and the MaxCustomFaction line
+        // (in reverse order to keep indices valid).
+        var toRemove = new SortedSet<int>(builtInLineIndices);
+        if (maxFactionLine >= 0) toRemove.Add(maxFactionLine);
+
+        // Also remove blank lines that were inside the built-in block, so we
+        // don't leave stray gaps. A blank line counts as "inside" if it has at
+        // least one removed line both immediately before and immediately after
+        // (allowing for further blanks in between).
+        var removeSet = new HashSet<int>(toRemove);
+        if (toRemove.Count > 0)
+        {
+            int blockStart = toRemove.Min();
+            int blockEnd = toRemove.Max();
+            for (int i = blockStart; i <= blockEnd; i++)
+            {
+                if (removeSet.Contains(i)) continue;
+                if (string.IsNullOrWhiteSpace(lines[i]))
+                    removeSet.Add(i);
+            }
+        }
+
+        int insertAt = removeSet.Count > 0 ? removeSet.Min() : lines.Count;
+        var sortedRemove = removeSet.OrderByDescending(i => i).ToList();
+        foreach (var idx in sortedRemove) lines.RemoveAt(idx);
+
+        // Build the new block.
+        var block = new List<string>();
+        foreach (var f in data.Factions.Where(f => f.Index < 100).OrderBy(f => f.Index))
+        {
+            block.Add($"global.CustomFactionClanId[{f.Index}] = {f.ClanId}");
+            block.Add($"global.CustomFactionNationId[{f.Index}] = {f.NationId}");
+            block.Add($"global.CustomFactionName[{f.Index}] = '{f.Name}'");
+            block.Add($"global.CustomFactionFile[{f.Index}] = '{f.FileName}'");
+            block.Add("");
+        }
+
+        if (data.Factions.Count > 0)
+        {
+            var maxIndex = data.Factions.Where(f => f.Index < 100).Max(f => f.Index);
+            block.Add("//Increase left number for every new clan/nation");
+            block.Add($"global.MaxCustomFaction = {maxIndex} + 1");
+        }
+        else
+        {
+            block.Add("global.MaxCustomFaction = 0");
+        }
+
+        if (insertAt > lines.Count) insertAt = lines.Count;
+        lines.InsertRange(insertAt, block);
+
+        WriteAllLinesCrlf(noUsePath, lines, encoding);
     }
 
     /// <summary>
@@ -298,7 +499,10 @@ public static class GmlWriter
     /// </summary>
     public static void WriteCustomOverrides(string textFolderPath, CustomOverridesData data)
     {
-        var encoding = GmlParser.GetEncoding();
+        // Always UTF-8: TextLoad.gml reads this file with file_read_utf8() unconditionally,
+        // so its encoding does not follow global.CustomFactionUTF8 (that flag governs the
+        // custom faction *card* files only).
+        var encoding = GmlParser.GetBuiltInEncoding();
         var filePath = Path.Combine(textFolderPath, "Custom Overrides.txt");
 
         var sb = new StringBuilder();
@@ -336,6 +540,15 @@ public static class GmlWriter
         if (data.AllCardOverride.HasValue)
             sb.AppendLine($"global.AllCard = {data.AllCardOverride.Value}");
 
-        File.WriteAllText(filePath, sb.ToString(), encoding);
+        // Write the custom faction encoding flag. Only emitted once the user has
+        // made a choice — an absent flag means Windows-1251 to the CFA engine.
+        if (data.CustomFactionUTF8.HasValue)
+            sb.AppendLine($"global.CustomFactionUTF8 = {(data.CustomFactionUTF8.Value ? "true" : "false")}");
+
+        var dir = Path.GetDirectoryName(filePath);
+        if (dir != null && !Directory.Exists(dir))
+            Directory.CreateDirectory(dir);
+
+        File.WriteAllText(filePath, GmlParser.ToCrlf(sb.ToString()), encoding);
     }
 }

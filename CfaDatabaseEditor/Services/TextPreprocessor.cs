@@ -91,6 +91,7 @@ public static class TextPreprocessor
         ct = ct.Replace("[Arma Arms]", "ArmaArms");
         ct = ct.Replace("Happy Toys", "HappyToys");
         ct = ct.Replace("D-LEGION", "DLegion");
+        ct = ct.Replace("[Fantome Skill]", "FANTOME");
 
         // Attach cost numbers with em-dash
         for (int i = 0; i < 15; i++)

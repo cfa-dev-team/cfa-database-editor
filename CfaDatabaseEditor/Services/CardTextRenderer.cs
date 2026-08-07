@@ -14,6 +14,8 @@ public class CardTextRenderer
 {
     // Colors converted from GameMaker $BBGGRR to standard RGB
     private static readonly SKColor AbilityModeColor = new(0xD1, 0x23, 0x2A);   // GML $2a23d1
+    private static readonly SKColor BlueTruthColor = new(0x41, 0x93, 0xB2);      // GML $b29341
+    private static readonly SKColor ReverseNameOutlineColor = new(0xC5, 0x00, 0x00); // GML $0000c5
     private static readonly SKColor ActColor = new(0x2E, 0x30, 0x92);            // GML $92302E
     private static readonly SKColor AutoColor = new(0x00, 0x8C, 0x4B);           // GML $4b8c00
     private static readonly SKColor ContColor = new(0xD1, 0x23, 0x2A);           // GML $2a23d1
@@ -160,7 +162,7 @@ public class CardTextRenderer
 
         // Word-wrap title to 280px width, line sep = 18
         var words = title.Split(' ');
-        float cy = y + TitleFontSize;
+        var lines = new List<string>();
         var line = "";
 
         foreach (var word in words)
@@ -168,8 +170,7 @@ public class CardTextRenderer
             var test = string.IsNullOrEmpty(line) ? word : line + " " + word;
             if (titlePaint.MeasureText(test) > MaxWidth && !string.IsNullOrEmpty(line))
             {
-                canvas.DrawText(line, 0, cy, titlePaint);
-                cy += TitleLineHeight;
+                lines.Add(line);
                 line = word;
             }
             else
@@ -178,9 +179,95 @@ public class CardTextRenderer
             }
         }
         if (!string.IsNullOrEmpty(line))
-            canvas.DrawText(line, 0, cy, titlePaint);
+            lines.Add(line);
+
+        var (quoteStart, quoteEnd) = FindReverseQuoteRange(title);
+
+        float cy = y + TitleFontSize;
+        int globalIndex = 0;
+        foreach (var l in lines)
+        {
+            if (quoteStart < 0)
+                canvas.DrawText(l, 0, cy, titlePaint);
+            else
+                DrawTitleLineOutlined(canvas, l, cy, titlePaint, globalIndex, quoteStart, quoteEnd);
+
+            // The wrap above drops exactly one space at each break, so the next
+            // line begins one character further along the original title.
+            globalIndex += l.Length + 1;
+            cy += TitleLineHeight;
+        }
 
         canvas.Restore();
+    }
+
+    /// <summary>
+    /// Locates the first quoted segment of a card name when that segment marks a
+    /// reverse unit. Ported from draw_card_name_color.gml:9-22. The "everse" and
+    /// "birth" tests are deliberately partial and case-sensitive so they catch
+    /// Reverse, reverse, Rebirth and Яbirth alike. Returns the 0-based indices of
+    /// the two quote characters, or (-1, -1) when the name is not a reverse unit.
+    /// </summary>
+    private static (int quoteStart, int quoteEnd) FindReverseQuoteRange(string text)
+    {
+        int first = text.IndexOf('"');
+        if (first < 0) return (-1, -1);
+
+        int last = text.IndexOf('"', first + 1);
+        if (last < 0) return (-1, -1);
+
+        var inside = text.Substring(first + 1, last - first - 1);
+        if (inside.Contains("everse", StringComparison.Ordinal) ||
+            inside.Contains("birth", StringComparison.Ordinal))
+            return (first, last);
+
+        return (-1, -1);
+    }
+
+    /// <summary>
+    /// Draws one wrapped title line character by character, giving characters
+    /// strictly inside the quote pair a #C50000 halo. Ported from
+    /// draw_card_name_color.gml:77-90 plus draw_text_outlined.gml — the outline is
+    /// the string drawn 9 times at offsets -1..+1, then the fill once on top.
+    /// </summary>
+    private void DrawTitleLineOutlined(SKCanvas canvas, string line, float cy,
+        SKPaint titlePaint, int globalIndex, int quoteStart, int quoteEnd)
+    {
+        // Advance by summed per-character widths, as the GML does with
+        // string_width(_char); measuring the whole run would apply kerning and
+        // drift from the client's spacing.
+        var widths = new float[line.Length];
+        float lineWidth = 0;
+        for (int k = 0; k < line.Length; k++)
+        {
+            widths[k] = titlePaint.MeasureText(line[k].ToString());
+            lineWidth += widths[k];
+        }
+
+        var previousAlign = titlePaint.TextAlign;
+        var fillColor = titlePaint.Color;
+        titlePaint.TextAlign = SKTextAlign.Left;
+
+        float cx = -lineWidth / 2f;
+        for (int k = 0; k < line.Length; k++)
+        {
+            var ch = line[k].ToString();
+            int index = globalIndex + k;
+
+            if (index > quoteStart && index < quoteEnd)
+            {
+                titlePaint.Color = ReverseNameOutlineColor;
+                for (int ox = -1; ox <= 1; ox++)
+                    for (int oy = -1; oy <= 1; oy++)
+                        canvas.DrawText(ch, cx + ox, cy + oy, titlePaint);
+                titlePaint.Color = fillColor;
+            }
+
+            canvas.DrawText(ch, cx, cy, titlePaint);
+            cx += widths[k];
+        }
+
+        titlePaint.TextAlign = previousAlign;
     }
 
     /// <summary>
@@ -202,6 +289,10 @@ public class CardTextRenderer
         bool abilityLegionMode = false;
         bool firstCostWord = false;
         int quotesCounter = 0;
+        // Umineko Red/Blue Truth. In the GML red is instance-scoped and blue is a
+        // global, because only blue is read back inside draw_card_text_word.
+        bool redTruthMode = false;
+        bool blueTruthMode = false;
 
         float cx = 0;
         float cy = 0;
@@ -233,7 +324,7 @@ public class CardTextRenderer
             var prevWord = i > 0 ? words[i - 1] : "";
 
             // Set base color
-            textPaint.Color = abilityMode ? AbilityModeColor : SKColors.Black;
+            textPaint.Color = abilityMode ? AbilityColor(blueTruthMode) : SKColors.Black;
             textPaint.Typeface = helpMode ? _fontItalic : _fontRegular;
 
             // Check for COST mode entry
@@ -263,7 +354,7 @@ public class CardTextRenderer
                     {
                         RenderWord(canvas, parts[p], startX + cx, startY + cy,
                             textPaint, costPaint, ref abilityMode, ref costMode,
-                            ref helpMode, ref firstCostWord);
+                            ref helpMode, ref firstCostWord, blueTruthMode);
                         cx += MeasureWord(parts[p], textPaint);
                     }
                 }
@@ -273,7 +364,7 @@ public class CardTextRenderer
                 // Render word
                 RenderWord(canvas, wordOriginal, startX + cx, startY + cy,
                     textPaint, costPaint, ref abilityMode, ref costMode,
-                    ref helpMode, ref firstCostWord);
+                    ref helpMode, ref firstCostWord, blueTruthMode);
                 cx += MeasureWord(wordOriginal, textPaint);
 
                 // Check if next word would overflow
@@ -309,8 +400,22 @@ public class CardTextRenderer
             {
                 var nextWord = words[i + 1];
 
-                if (wordOriginal.StartsWith("LG|__2"))
+                // Exact equality on "DLegion " matches the client, which uses
+                // == not string_pos here — "DLegion, " / "DLegion) " do not enter.
+                if (wordOriginal.StartsWith("LG|__2") || wordOriginal == "DLegion ")
                     abilityLegionMode = true;
+
+                // Red Truth clears Blue; Blue does not clear Red (client asymmetry).
+                if (wordOriginal == "Truth ")
+                {
+                    if (prevWord == "Red")
+                    {
+                        redTruthMode = true;
+                        blueTruthMode = false;
+                    }
+                    else if (prevWord == "Blue")
+                        blueTruthMode = true;
+                }
 
                 bool nextQuote = nextWord.StartsWith('\"');
                 bool enters =
@@ -348,7 +453,9 @@ public class CardTextRenderer
                     (nextWord.StartsWith("\"t_0:") || nextWord.StartsWith("\"t_1:") ||
                      nextWord.StartsWith("\"t_2:") || nextWord.StartsWith("\"t_3:")) ||
                     // legion mode + quote
-                    (abilityLegionMode && nextQuote);
+                    (abilityLegionMode && nextQuote) ||
+                    // once either truth mode latches, any following quoted word enters
+                    ((redTruthMode || blueTruthMode) && nextQuote);
 
                 if (enters)
                 {
@@ -371,7 +478,8 @@ public class CardTextRenderer
 
     private void RenderWord(SKCanvas canvas, string word, float x, float y,
         SKPaint textPaint, SKPaint costPaint,
-        ref bool abilityMode, ref bool costMode, ref bool helpMode, ref bool firstCostWord)
+        ref bool abilityMode, ref bool costMode, ref bool helpMode, ref bool firstCostWord,
+        bool blueTruthMode)
     {
         // Cost underline
         if (costMode)
@@ -379,7 +487,7 @@ public class CardTextRenderer
             float lineY = y + GetLineHeight();
             using var linePaint = new SKPaint
             {
-                Color = abilityMode ? AbilityModeColor : SKColors.Black,
+                Color = abilityMode ? AbilityColor(blueTruthMode) : SKColors.Black,
                 StrokeWidth = 1,
                 IsAntialias = true
             };
@@ -470,11 +578,13 @@ public class CardTextRenderer
         curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "ArmaArms", "arma_arms_line_spr");
         curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "HappyToys", "happy_toys_line_spr");
         curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "DLegion", "d_legion_line_spr");
+        curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "DraegDress", "draegdress_line_spr");
+        curX = TryDrawIcon(canvas, ref remaining, curX, y, textPaint, "FANTOME", "fantome_skill_line_spr");
 
         // Draw any remaining text
         if (!string.IsNullOrEmpty(remaining))
         {
-            textPaint.Color = abilityMode ? AbilityModeColor : SKColors.Black;
+            textPaint.Color = abilityMode ? AbilityColor(blueTruthMode) : SKColors.Black;
             textPaint.Typeface = helpMode ? _fontItalic : _fontRegular;
             canvas.DrawText(remaining, curX, y + FontSize, textPaint);
         }
@@ -606,6 +716,14 @@ public class CardTextRenderer
         // as the GML client's string_width), so plain MeasureText is correct.
         return paint.MeasureText(word);
     }
+
+    /// <summary>
+    /// Ability-text colour. Blue Truth overrides the default red; Red Truth uses
+    /// the default, which is why only the blue flag needs to reach the draw sites.
+    /// Ported from draw_card_text.gml:147 / draw_card_text_word.gml:16,130.
+    /// </summary>
+    private static SKColor AbilityColor(bool blueTruthMode) =>
+        blueTruthMode ? BlueTruthColor : AbilityModeColor;
 
     private float GetLineHeight() => 16f;
 

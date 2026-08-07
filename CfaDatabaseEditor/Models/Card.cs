@@ -130,9 +130,14 @@ public class Card : INotifyPropertyChanged
     public bool CardBanned { get; set; }
 
     // === Power Buffs ===
+    // The plain trio buffs this unit when it attacks from V/R/either;
+    // the Give trio grants the buff to the other units instead.
     public int? AttackFromVBuff { get; set; }
     public int? AttackFromRBuff { get; set; }
     public int? AttackFromVRBuff { get; set; }
+    public int? AttackFromVBuffGive { get; set; }
+    public int? AttackFromRBuffGive { get; set; }
+    public int? AttackFromVRBuffGive { get; set; }
 
     // === Back Row ===
     public bool CanAttackFromBackRow { get; set; }
@@ -213,8 +218,22 @@ public class Card : INotifyPropertyChanged
     public bool CocoAdd { get; set; }
 
     // === Buddyfight ===
+    // A card is legal in a deck if either world matches the flag card's world.
     public int? BuddyWorld { get; set; }
+    public int? BuddyWorld2 { get; set; }
     public int? GaugeCharge { get; set; }
+
+    // === Source lines the parser did not recognise (re-emitted verbatim on save) ===
+    public List<PreservedLine> PreservedLines { get; } = new();
+
+    public bool HasPreservedLines => PreservedLines.Count > 0;
+
+    public string PreservedLinesHint => PreservedLines.Count switch
+    {
+        0 => string.Empty,
+        1 => "1 unrecognised line in this card is preserved on save",
+        _ => $"{PreservedLines.Count} unrecognised lines in this card are preserved on save"
+    };
 
     // === Metadata (not serialized to GML) ===
     public string SourceFile { get; set; } = string.Empty;

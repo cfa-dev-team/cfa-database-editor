@@ -47,7 +47,9 @@ public static class Md5ChecksumGenerator
                 continue;
 
             var hash = await ComputeMd5Async(file);
-            sb.AppendLine($"{hash}  .\\{folderName}\\{fileName}");
+            // Explicit CRLF, not AppendLine — md5deep writes Windows endings, and unlike
+            // *.txt the .md5sums files have no .gitattributes rule to normalize them.
+            sb.Append($"{hash}  .\\{folderName}\\{fileName}").Append("\r\n");
         }
 
         await File.WriteAllTextAsync(outputPath, sb.ToString());

@@ -20,6 +20,16 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty] private string _statusText = "No database loaded";
     [ObservableProperty] private bool _isLoaded;
 
+    // Deploy
+    [ObservableProperty] private bool _updateOldSprites = ConfigService.Load().UpdateOldSprites;
+
+    partial void OnUpdateOldSpritesChanged(bool value)
+    {
+        var config = ConfigService.Load();
+        config.UpdateOldSprites = value;
+        ConfigService.Save(config);
+    }
+
     // Git
     [ObservableProperty] private string _gitBranchDisplay = "";
     [ObservableProperty] private Avalonia.Media.IBrush _gitBranchColor = Avalonia.Media.Brushes.Gray;
@@ -206,6 +216,8 @@ public partial class MainWindowViewModel : ViewModelBase
             if (_db.RootPath != null)
                 await Md5ChecksumGenerator.RegenerateChecksumsAsync(_db.RootPath, _db.BuiltInAllCardValue);
 
+            await RefreshGitStatusAsync();
+
             StatusText = "Saved successfully";
         }
         catch (Exception ex)
@@ -320,6 +332,9 @@ public partial class MainWindowViewModel : ViewModelBase
         card.AttackFromVBuff = src.AttackFromVBuff;
         card.AttackFromRBuff = src.AttackFromRBuff;
         card.AttackFromVRBuff = src.AttackFromVRBuff;
+        card.AttackFromVBuffGive = src.AttackFromVBuffGive;
+        card.AttackFromRBuffGive = src.AttackFromRBuffGive;
+        card.AttackFromVRBuffGive = src.AttackFromVRBuffGive;
 
         // Back Row
         card.CanAttackFromBackRow = src.CanAttackFromBackRow;
@@ -389,7 +404,13 @@ public partial class MainWindowViewModel : ViewModelBase
         card.SceneEffect = src.SceneEffect;
         card.CocoAdd = src.CocoAdd;
         card.BuddyWorld = src.BuddyWorld;
+        card.BuddyWorld2 = src.BuddyWorld2;
         card.GaugeCharge = src.GaugeCharge;
+
+        // Carry across anything the parser could not model, so duplicating a card
+        // does not quietly drop the lines the original preserved.
+        foreach (var preserved in src.PreservedLines)
+            card.PreservedLines.Add(new PreservedLine { Anchor = preserved.Anchor, Text = preserved.Text });
 
         _allCardsList = new List<Card>(_db.AllCards);
         ApplyFilters();
@@ -404,6 +425,23 @@ public partial class MainWindowViewModel : ViewModelBase
         try
         {
             _imageService.ImportCardImage(SelectedCard.CardStat, path);
+            CardImagePath = null;
+            CardImagePath = _db.GetCardImagePath(SelectedCard.CardStat);
+            StatusText = $"Image replaced for card #{SelectedCard.CardStat}";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Image error: {ex.Message}";
+        }
+    }
+
+    public void ReplaceImageFromBytes(byte[] data)
+    {
+        if (SelectedCard == null || _imageService == null) return;
+
+        try
+        {
+            _imageService.ImportCardImageFromBytes(SelectedCard.CardStat, data);
             CardImagePath = null;
             CardImagePath = _db.GetCardImagePath(SelectedCard.CardStat);
             StatusText = $"Image replaced for card #{SelectedCard.CardStat}";
