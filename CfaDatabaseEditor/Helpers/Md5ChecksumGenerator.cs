@@ -9,21 +9,17 @@ public static class Md5ChecksumGenerator
     private static readonly Regex CardFileNameRegex = new(@"^n(\d+)\.", RegexOptions.Compiled);
 
     /// <summary>
-    /// Regenerates .md5sums files for CardSprite and CardSpriteMini2 folders.
+    /// Regenerates the CardSprite.md5sums file.
     /// Output format matches md5deep: "{hash}  ./{filename}"
     /// Custom card images (IDs above builtInMaxCard) are excluded since they
     /// are never auto-updated and don't need checksums.
+    /// CardSpriteMini2 has no checksum file: the Autoupdater no longer downloads
+    /// that folder, it derives the thumbnails from CardSprite originals locally.
     /// </summary>
     public static async Task RegenerateChecksumsAsync(string rootPath, int builtInMaxCard = int.MaxValue)
     {
-        var tasks = new[]
-        {
-            GenerateForFolder(Path.Combine(rootPath, "CardSprite"),
-                Path.Combine(rootPath, "CardSprite.md5sums"), builtInMaxCard),
-            GenerateForFolder(Path.Combine(rootPath, "CardSpriteMini2"),
-                Path.Combine(rootPath, "CardSpriteMini2.md5sums"), builtInMaxCard)
-        };
-        await Task.WhenAll(tasks);
+        await GenerateForFolder(Path.Combine(rootPath, "CardSprite"),
+            Path.Combine(rootPath, "CardSprite.md5sums"), builtInMaxCard);
     }
 
     private static async Task GenerateForFolder(string folderPath, string outputPath, int builtInMaxCard)

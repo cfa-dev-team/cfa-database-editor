@@ -12,12 +12,13 @@ public class ImageService
     }
 
     /// <summary>
-    /// Imports a card image, resizes it for both CardSprite (300px) and CardSpriteMini2 (75px),
-    /// and saves as JPEG.
+    /// Imports a card image, resizes it for CardSprite (300px), and saves as JPEG.
+    /// The CardSpriteMini2 thumbnail is not written here — the Autoupdater derives
+    /// it from the CardSprite original on the client instead.
     /// </summary>
     public void ImportCardImage(int cardStat, string sourcePath)
     {
-        if (_db.CardSpritePath == null || _db.CardSpriteMini2Path == null)
+        if (_db.CardSpritePath == null)
             throw new InvalidOperationException("Database not loaded");
 
         using var original = SKBitmap.Decode(sourcePath)
@@ -26,10 +27,6 @@ public class ImageService
         // CardSprite - 300px wide
         SaveResized(original, 300,
             Path.Combine(_db.CardSpritePath, $"n{cardStat}.jpg"));
-
-        // CardSpriteMini2 - 75px wide
-        SaveResized(original, 75,
-            Path.Combine(_db.CardSpriteMini2Path, $"n{cardStat}.jpg"));
     }
 
     /// <summary>
@@ -37,7 +34,7 @@ public class ImageService
     /// </summary>
     public void ImportCardImageFromBytes(int cardStat, byte[] imageData)
     {
-        if (_db.CardSpritePath == null || _db.CardSpriteMini2Path == null)
+        if (_db.CardSpritePath == null)
             throw new InvalidOperationException("Database not loaded");
 
         using var original = SKBitmap.Decode(imageData)
@@ -45,8 +42,6 @@ public class ImageService
 
         SaveResized(original, 300,
             Path.Combine(_db.CardSpritePath, $"n{cardStat}.jpg"));
-        SaveResized(original, 75,
-            Path.Combine(_db.CardSpriteMini2Path, $"n{cardStat}.jpg"));
     }
 
     /// <summary>

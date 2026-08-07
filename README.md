@@ -10,14 +10,14 @@ Desktop application for editing the [CFA (Cardfight!! Area)](https://github.com/
 - **Card List** - Browse all 15,000+ cards with search (by name, text, or ID) and filtering (by nation, clan, grade, or absence of nation/clan). Scroll-to-top/bottom buttons for quick navigation
 - **Custom Clans & Nations** - Full support for CFA's custom factions system. Create and manage custom clans/nations via a visual dialog, add cards to them with smart ID allocation (configurable start ID, max 31999), and edit custom card IDs. Reads and writes `Custom Overrides.txt` automatically
 - **Duplicate Name Detection** - Warns when a card name is already used by another card (CFA engine limitation) with a one-click fix that appends trailing spaces
-- **Image Management** - View card images, replace/add images with automatic resizing to 300px (CardSprite) and 75px (CardSpriteMini2) JPEG
+- **Image Management** - View card images, replace/add images with automatic resizing to 300px (CardSprite) JPEG. `CardSpriteMini2` thumbnails are not written: the Autoupdater derives them from the CardSprite originals on the client
 - **In-Game Text Preview** - Live preview of card text rendered with the CFA client's icon and formatting pipeline, with correctly sized in-text sprites
 - **Auto-preformat** - One-click button to convert wiki/official card text formatting into CFA-compatible syntax (bracket cleanup, circle bullets, ability keywords, zone abbreviations, etc.)
 - **Git Integration** - Built-in fetch, pull, push, commit, and branch checkout. Branch name and dirty state shown in the status bar
 - **Recent Folders** - Quickly reopen previously loaded databases from the File menu
 - **EN Database Sync** - Scrape official English card data from en.cf-vanguard.com, match to CFA cards by artwork similarity (perceptual hashing), and update names/images
 - **JP Card Archive** - Scrape card images from the JP "Today's Card" archive and bulk-import them as new cards with nation/clan assignment
-- **MD5 Checksums** - Automatic regeneration of `.md5sums` files on save (custom card images are excluded)
+- **MD5 Checksums** - Automatic regeneration of `CardSprite.md5sums` on save (custom card images are excluded)
 - **Deploy to Local CFA** - One-click deploy of the loaded database to a local CFA install. Copies the `Text/` folder, copies new sprites, and optionally updates older sprites based on file timestamps. Includes a "Launch CFA" prompt after deploy
 - **Unicode Support** - Built-in files are read and written as UTF-8 (no BOM). Custom faction files support both UTF-8 and Windows-1251, controlled by the `global.CustomFactionUTF8` flag in `Custom Overrides.txt` and switchable from **Tools > Custom Factions Use Unicode (UTF-8)**
 - **Windows-1251 Charset Validation** - The in-game font only covers the Windows-1251 repertoire, so encoding issue warnings and automatic apostrophe sanitization on save remain in place regardless of file encoding
@@ -104,7 +104,7 @@ Toggle **Tools > Custom Factions Use Unicode (UTF-8)** to switch between them. T
 
 ### Line Endings
 
-Every file the editor writes — card files, `NoUse.txt`, `Custom Overrides.txt` and the `.md5sums` files — is terminated with **CRLF** on all platforms, matching cfa-texts' `*.txt text eol=crlf` rule. This is enforced explicitly rather than via `Environment.NewLine`, which would produce LF when the editor runs on macOS or Linux.
+Every file the editor writes — card files, `NoUse.txt`, `Custom Overrides.txt` and `CardSprite.md5sums` — is terminated with **CRLF** on all platforms, matching cfa-texts' `*.txt text eol=crlf` rule. This is enforced explicitly rather than via `Environment.NewLine`, which would produce LF when the editor runs on macOS or Linux.
 
 ### EN Database Sync
 

@@ -4,7 +4,9 @@ public record DeployStats(int TextFiles, int NewSprites, int UpdatedSprites, int
 
 public static class DeployService
 {
-    private static readonly string[] SpriteFolders = { "CardSprite", "CardSpriteMini2" };
+    // CardSpriteMini2 is deliberately absent: the Autoupdater regenerates those
+    // thumbnails from the CardSprite originals, so there is nothing to ship.
+    private static readonly string[] SpriteFolders = { "CardSprite" };
 
     public static async Task<DeployStats> DeployAsync(
         string sourceRoot,

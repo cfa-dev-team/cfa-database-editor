@@ -8,7 +8,6 @@ public class DatabaseService
     public string? RootPath { get; private set; }
     public string? TextPath => RootPath != null ? Path.Combine(RootPath, "Text") : null;
     public string? CardSpritePath => RootPath != null ? Path.Combine(RootPath, "CardSprite") : null;
-    public string? CardSpriteMini2Path => RootPath != null ? Path.Combine(RootPath, "CardSpriteMini2") : null;
 
     public List<CardFile> CardFiles { get; } = new();
     public List<Card> AllCards { get; } = new();
@@ -413,13 +412,6 @@ public class DatabaseService
     {
         if (CardSpritePath == null) return null;
         var path = Path.Combine(CardSpritePath, $"n{cardStat}.jpg");
-        return File.Exists(path) ? path : null;
-    }
-
-    public string? GetCardMiniImagePath(int cardStat)
-    {
-        if (CardSpriteMini2Path == null) return null;
-        var path = Path.Combine(CardSpriteMini2Path, $"n{cardStat}.jpg");
         return File.Exists(path) ? path : null;
     }
 
