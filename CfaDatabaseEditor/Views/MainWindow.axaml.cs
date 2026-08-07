@@ -60,9 +60,40 @@ public partial class MainWindow : Window
         ConfigService.Save(config);
     }
 
-    protected override void OnClosing(WindowClosingEventArgs e)
+    /// <summary>
+    /// Set once the pending save has finished and we are re-issuing the close.
+    /// </summary>
+    private bool _closeApproved;
+
+    protected override async void OnClosing(WindowClosingEventArgs e)
     {
         SaveLayout();
+
+        // SaveAsync writes the card files synchronously, but the MD5 checksum
+        // regeneration that follows runs after an await - and those .md5sums files
+        // are what the client's Autoupdater reads. Closing mid-flight killed that
+        // step, so hold the window open until the save has actually finished.
+        if (!_closeApproved && DataContext is MainWindowViewModel vm && vm.SaveCommand.IsRunning)
+        {
+            e.Cancel = true;
+            base.OnClosing(e);
+
+            vm.StatusText = "Finishing save before closing...";
+            try
+            {
+                var pending = vm.SaveCommand.ExecutionTask;
+                if (pending != null) await pending;
+            }
+            catch
+            {
+                // SaveAsync already reports failures through StatusText
+            }
+
+            _closeApproved = true;
+            Close();
+            return;
+        }
+
         base.OnClosing(e);
     }
 

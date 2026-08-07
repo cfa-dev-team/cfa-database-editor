@@ -324,8 +324,27 @@ public static class GmlWriter
                 // Replace existing card lines
                 var newLines = SplitCardGmlWithPreservedLines(GenerateCardGml(card), card);
 
-                lines.RemoveRange(card.SourceLineStart, card.SourceLineEnd - card.SourceLineStart + 1);
+                int oldLineCount = card.SourceLineEnd - card.SourceLineStart + 1;
+                int delta = newLines.Count - oldLineCount;
+
+                lines.RemoveRange(card.SourceLineStart, oldLineCount);
                 lines.InsertRange(card.SourceLineStart, newLines);
+
+                // The recorded ranges have to follow the edit. The editor parses a file
+                // once per session and saves the same CardFile repeatedly, so leaving
+                // them stale makes the next save overwrite the wrong lines - it strands
+                // the tail of one card above the next and duplicates properties.
+                card.SourceLineEnd = card.SourceLineStart + newLines.Count - 1;
+
+                if (delta != 0)
+                {
+                    foreach (var other in cardFile.Cards)
+                    {
+                        if (other.SourceLineStart <= card.SourceLineStart) continue;
+                        other.SourceLineStart += delta;
+                        other.SourceLineEnd += delta;
+                    }
+                }
             }
             card.IsModified = false;
         }
