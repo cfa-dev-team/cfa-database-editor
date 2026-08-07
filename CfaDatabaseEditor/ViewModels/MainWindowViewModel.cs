@@ -407,6 +407,11 @@ public partial class MainWindowViewModel : ViewModelBase
         card.BuddyWorld2 = src.BuddyWorld2;
         card.GaugeCharge = src.GaugeCharge;
 
+        // Carry across anything the parser could not model, so duplicating a card
+        // does not quietly drop the lines the original preserved.
+        foreach (var preserved in src.PreservedLines)
+            card.PreservedLines.Add(new PreservedLine { Anchor = preserved.Anchor, Text = preserved.Text });
+
         _allCardsList = new List<Card>(_db.AllCards);
         ApplyFilters();
         SelectedCard = card;

@@ -32,6 +32,10 @@ public static class GmlParser
         string multiLinePropName = "";
         string multiLineArrayIndex = "";
         StringBuilder multiLineValue = new();
+        // Name of the last property GmlWriter is able to re-emit; unrecognised lines
+        // are anchored to it so they land back next to what they belong with.
+        string lastRecognised = "";
+        int multiLineStartLine = -1;
 
         for (int i = 0; i < lines.Count; i++)
         {
@@ -50,21 +54,26 @@ public static class GmlParser
                     inMultiLineString = false;
                     var fullValue = multiLineValue.ToString();
                     if (currentCard != null)
-                        SetCardProperty(currentCard, multiLinePropName, multiLineArrayIndex, fullValue);
+                    {
+                        if (SetCardProperty(currentCard, multiLinePropName, multiLineArrayIndex, fullValue))
+                            lastRecognised = multiLinePropName;
+                        else
+                            Preserve(currentCard, lastRecognised,
+                                string.Join("\n", lines.GetRange(multiLineStartLine, i - multiLineStartLine + 1)));
+                    }
                 }
                 continue;
             }
 
-            // Skip empty lines, braces, comments
+            // Skip empty lines and braces - GenerateCardGml re-emits its own
             if (string.IsNullOrWhiteSpace(trimmed) || trimmed == "{" || trimmed == "}")
-                continue;
-            if (trimmed.StartsWith("//"))
                 continue;
 
             // Check for CardStat assignment
             var cardStatMatch = Regex.Match(trimmed, @"^CardStat\s*=\s*(\d+)");
             if (cardStatMatch.Success)
             {
+                lastRecognised = "";
                 // Finalize previous card
                 if (currentCard != null)
                 {
@@ -87,12 +96,30 @@ public static class GmlParser
                 continue;
             }
 
+            if (currentCard == null)
+                continue;
+
             // Check for global property assignment
-            if (currentCard != null && trimmed.StartsWith("global."))
+            if (trimmed.StartsWith("global."))
             {
-                ParsePropertyLine(trimmed, currentCard, ref inMultiLineString,
-                    ref multiLinePropName, ref multiLineArrayIndex, multiLineValue);
+                bool recognised = ParsePropertyLine(trimmed, currentCard, ref inMultiLineString,
+                    ref multiLinePropName, ref multiLineArrayIndex, multiLineValue,
+                    out var propertyName);
+
+                if (inMultiLineString)
+                    multiLineStartLine = i;   // verdict deferred until the string closes
+                else if (recognised)
+                    lastRecognised = propertyName;
+                else
+                    Preserve(currentCard, lastRecognised, line);
+
+                continue;
             }
+
+            // Maintainer // comments, misspelled assignments (globa./glboal.) and any
+            // other line inside the block: GenerateCardGml cannot reproduce it, so keep
+            // it verbatim rather than letting the rewrite delete it.
+            Preserve(currentCard, lastRecognised, line);
         }
 
         // Finalize last card
@@ -109,10 +136,20 @@ public static class GmlParser
         return cardFile;
     }
 
-    private static void ParsePropertyLine(string line, Card card,
+    /// <summary>
+    /// Parses one global.X[CardStat] line. Returns false when the line cannot be
+    /// round-tripped — either it does not match the expected shape at all, or the
+    /// key is one SetCardProperty does not know — so the caller preserves it verbatim.
+    /// When a multi-line string value opens, the verdict is deferred until it closes;
+    /// the caller detects that via <paramref name="inMultiLineString"/>.
+    /// </summary>
+    private static bool ParsePropertyLine(string line, Card card,
         ref bool inMultiLineString, ref string multiLinePropName,
-        ref string multiLineArrayIndex, StringBuilder multiLineValue)
+        ref string multiLineArrayIndex, StringBuilder multiLineValue,
+        out string propertyName)
     {
+        propertyName = string.Empty;
+
         // Remove inline comments (but not inside strings)
         var commentFreeeLine = RemoveInlineComment(line);
 
@@ -120,9 +157,10 @@ public static class GmlParser
         // or: global.PropertyName[CardStat, index] = value
         var match = Regex.Match(commentFreeeLine,
             @"^global\.(\w+)\[CardStat(?:,\s*(\d+))?\]\s*=\s*(.+)$");
-        if (!match.Success) return;
+        if (!match.Success) return false;
 
         var propName = match.Groups[1].Value;
+        propertyName = propName;
         var arrayIndex = match.Groups[2].Value;
         var rawValue = match.Groups[3].Value.TrimEnd();
 
@@ -134,7 +172,7 @@ public static class GmlParser
             multiLineArrayIndex = arrayIndex;
             multiLineValue.Clear();
             multiLineValue.Append(rawValue);
-            return;
+            return true;
         }
 
         // Check for double-quoted strings
@@ -145,11 +183,14 @@ public static class GmlParser
             multiLineArrayIndex = arrayIndex;
             multiLineValue.Clear();
             multiLineValue.Append(rawValue);
-            return;
+            return true;
         }
 
-        SetCardProperty(card, propName, arrayIndex, rawValue);
+        return SetCardProperty(card, propName, arrayIndex, rawValue);
     }
+
+    private static void Preserve(Card card, string anchor, string text) =>
+        card.PreservedLines.Add(new PreservedLine { Anchor = anchor, Text = text });
 
     private static bool HasClosingSingleQuote(string text)
     {
@@ -181,7 +222,12 @@ public static class GmlParser
         return line;
     }
 
-    private static void SetCardProperty(Card card, string propName, string arrayIndex, string rawValue)
+    /// <summary>
+    /// Applies one global.X[CardStat] assignment to the card.
+    /// Returns false when the key has no case here, which means GmlWriter cannot
+    /// reproduce the line and the caller must preserve it verbatim instead.
+    /// </summary>
+    private static bool SetCardProperty(Card card, string propName, string arrayIndex, string rawValue)
     {
         var strVal = UnquoteString(rawValue);
         var intVal = TryParseInt(rawValue);
@@ -333,7 +379,11 @@ public static class GmlParser
             case "BuddyWorld": card.BuddyWorld = intVal; break;
             case "BuddyWorld2": card.BuddyWorld2 = intVal; break;
             case "GaugeCharge": card.GaugeCharge = intVal; break;
+
+            default: return false;
         }
+
+        return true;
     }
 
     private static string? UnquoteString(string value)

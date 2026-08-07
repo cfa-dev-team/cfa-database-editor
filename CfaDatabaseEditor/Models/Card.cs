@@ -223,6 +223,18 @@ public class Card : INotifyPropertyChanged
     public int? BuddyWorld2 { get; set; }
     public int? GaugeCharge { get; set; }
 
+    // === Source lines the parser did not recognise (re-emitted verbatim on save) ===
+    public List<PreservedLine> PreservedLines { get; } = new();
+
+    public bool HasPreservedLines => PreservedLines.Count > 0;
+
+    public string PreservedLinesHint => PreservedLines.Count switch
+    {
+        0 => string.Empty,
+        1 => "1 unrecognised line in this card is preserved on save",
+        _ => $"{PreservedLines.Count} unrecognised lines in this card are preserved on save"
+    };
+
     // === Metadata (not serialized to GML) ===
     public string SourceFile { get; set; } = string.Empty;
     public int SourceLineStart { get; set; }

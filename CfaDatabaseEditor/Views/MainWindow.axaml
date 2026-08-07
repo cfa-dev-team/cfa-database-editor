@@ -513,9 +513,14 @@
 
                     <!-- Source Info -->
                     <Border Background="{DynamicResource SourceInfoBackgroundBrush}" CornerRadius="4" Padding="8" BorderBrush="{DynamicResource SectionBorderBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal" Spacing="16">
-                            <TextBlock Text="{Binding SourceFile, StringFormat='File: {0}'}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}"/>
-                            <TextBlock Text="{Binding SourceLineStart, StringFormat='Lines: {0}'}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}"/>
+                        <StackPanel Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="16">
+                                <TextBlock Text="{Binding SourceFile, StringFormat='File: {0}'}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}"/>
+                                <TextBlock Text="{Binding SourceLineStart, StringFormat='Lines: {0}'}" FontSize="11" Foreground="{DynamicResource SubtleTextBrush}"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding PreservedLinesHint}" IsVisible="{Binding HasPreservedLines}"
+                                       FontSize="11" FontStyle="Italic" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SubtleTextBrush}"/>
                         </StackPanel>
                     </Border>
 

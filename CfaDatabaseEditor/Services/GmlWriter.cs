@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using CfaDatabaseEditor.Models;
 
 namespace CfaDatabaseEditor.Services;
@@ -222,6 +223,89 @@ public static class GmlWriter
     /// For existing cards, replaces the original line range.
     /// For new cards, appends to the file.
     /// </summary>
+    /// <summary>
+    /// Splits a generated card block into lines and re-inserts the card's
+    /// <see cref="PreservedLine"/>s, each directly after the property it was anchored
+    /// to in the source. Anchors that this card no longer emits (an optional field
+    /// that became null, say) fall back to the end of the block so nothing is lost.
+    /// </summary>
+    private static List<string> SplitCardGmlWithPreservedLines(string generated, Card card)
+    {
+        var result = generated.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        while (result.Count > 0 && string.IsNullOrWhiteSpace(result[^1]))
+            result.RemoveAt(result.Count - 1);
+
+        if (card.PreservedLines.Count == 0)
+            return result;
+
+        var pending = new List<PreservedLine>(card.PreservedLines);
+        var merged = new List<string>();
+        bool inString = false;
+        string openAnchor = "";   // property whose multi-line value is still open
+
+        foreach (var line in result)
+        {
+            merged.Add(line);
+
+            if (inString)
+            {
+                if (!HasClosingSingleQuote(line)) continue;
+                inString = false;
+                FlushAnchor(merged, pending, openAnchor);
+                continue;
+            }
+
+            // Anchor "" means the line came before any recognised property
+            if (line == "{")
+            {
+                FlushAnchor(merged, pending, "");
+                continue;
+            }
+
+            var match = Regex.Match(line, @"^global\.(\w+)\[CardStat(?:,\s*\d+)?\]\s*=\s*(.+)$");
+            if (!match.Success) continue;
+
+            var value = match.Groups[2].Value;
+            if (value.StartsWith("'") && !HasClosingSingleQuote(value.Substring(1)))
+            {
+                inString = true;
+                openAnchor = match.Groups[1].Value;
+                continue;
+            }
+
+            FlushAnchor(merged, pending, match.Groups[1].Value);
+        }
+
+        // Anything whose anchor never appeared still has to survive
+        foreach (var leftover in pending)
+            merged.AddRange(leftover.Text.Split('\n'));
+
+        return merged;
+    }
+
+    private static void FlushAnchor(List<string> target, List<PreservedLine> pending, string anchor)
+    {
+        // Forward order so several lines sharing an anchor keep their source sequence
+        for (int i = 0; i < pending.Count;)
+        {
+            if (pending[i].Anchor != anchor) { i++; continue; }
+            target.AddRange(pending[i].Text.Split('\n'));
+            pending.RemoveAt(i);
+        }
+    }
+
+    /// <summary>Mirror of GmlParser.HasClosingSingleQuote - U+2019 is an apostrophe, not a terminator.</summary>
+    private static bool HasClosingSingleQuote(string text)
+    {
+        for (int i = text.Length - 1; i >= 0; i--)
+        {
+            char c = text[i];
+            if (c == '\'') return true;
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') return false;
+        }
+        return false;
+    }
+
     public static void WriteCardFile(CardFile cardFile)
     {
         var encoding = cardFile.FileEncoding;
@@ -238,13 +322,7 @@ public static class GmlWriter
             if (card.SourceLineStart >= 0 && card.SourceLineEnd >= card.SourceLineStart)
             {
                 // Replace existing card lines
-                var newGml = GenerateCardGml(card);
-                var newLines = newGml.Split('\n')
-                    .Select(l => l.TrimEnd('\r'))
-                    .ToList();
-                // Remove trailing empty line from generation
-                while (newLines.Count > 0 && string.IsNullOrWhiteSpace(newLines[^1]))
-                    newLines.RemoveAt(newLines.Count - 1);
+                var newLines = SplitCardGmlWithPreservedLines(GenerateCardGml(card), card);
 
                 lines.RemoveRange(card.SourceLineStart, card.SourceLineEnd - card.SourceLineStart + 1);
                 lines.InsertRange(card.SourceLineStart, newLines);
@@ -261,12 +339,7 @@ public static class GmlWriter
         {
             lines.Add("");
             lines.Add("");
-            var newGml = GenerateCardGml(card);
-            var newLines = newGml.Split('\n')
-                .Select(l => l.TrimEnd('\r'))
-                .ToList();
-            while (newLines.Count > 0 && string.IsNullOrWhiteSpace(newLines[^1]))
-                newLines.RemoveAt(newLines.Count - 1);
+            var newLines = SplitCardGmlWithPreservedLines(GenerateCardGml(card), card);
             lines.AddRange(newLines);
 
             card.SourceLineStart = lines.Count - newLines.Count;
