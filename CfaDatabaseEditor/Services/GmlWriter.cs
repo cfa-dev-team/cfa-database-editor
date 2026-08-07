@@ -194,6 +194,7 @@ public static class GmlWriter
 
         // Buddyfight
         WriteOptionalInt(sb, "BuddyWorld", card.BuddyWorld);
+        WriteOptionalInt(sb, "BuddyWorld2", card.BuddyWorld2);
         WriteOptionalInt(sb, "GaugeCharge", card.GaugeCharge);
 
         return sb.ToString();

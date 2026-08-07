@@ -213,7 +213,9 @@ public class Card : INotifyPropertyChanged
     public bool CocoAdd { get; set; }
 
     // === Buddyfight ===
+    // A card is legal in a deck if either world matches the flag card's world.
     public int? BuddyWorld { get; set; }
+    public int? BuddyWorld2 { get; set; }
     public int? GaugeCharge { get; set; }
 
     // === Metadata (not serialized to GML) ===

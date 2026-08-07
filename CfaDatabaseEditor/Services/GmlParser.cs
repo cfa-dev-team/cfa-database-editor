@@ -328,6 +328,7 @@ public static class GmlParser
 
             // Buddyfight
             case "BuddyWorld": card.BuddyWorld = intVal; break;
+            case "BuddyWorld2": card.BuddyWorld2 = intVal; break;
             case "GaugeCharge": card.GaugeCharge = intVal; break;
         }
     }

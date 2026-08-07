@@ -401,6 +401,7 @@ public partial class MainWindowViewModel : ViewModelBase
         card.SceneEffect = src.SceneEffect;
         card.CocoAdd = src.CocoAdd;
         card.BuddyWorld = src.BuddyWorld;
+        card.BuddyWorld2 = src.BuddyWorld2;
         card.GaugeCharge = src.GaugeCharge;
 
         _allCardsList = new List<Card>(_db.AllCards);
